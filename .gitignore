@@ -1,0 +1,9 @@
+.venv/
+build/
+models/
+koe-*/
+__pycache__/
+*.wav
+*.sqlite*
+*.env*
+*.exe
