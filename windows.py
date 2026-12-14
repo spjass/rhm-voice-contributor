@@ -22,3 +22,14 @@ def idle():
 def on_ac():
     info = Power()
     return bool(ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(info)) and info.line == 1)
+
+
+def signal_running():
+    """Keep the Windows object alive until this process exits."""
+    create = ctypes.windll.kernel32.CreateMutexW
+    create.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    create.restype = wintypes.HANDLE
+    handle = create(None, False, r"Local\RHM-Aanitalkoot-Active")
+    if not handle:
+        raise ctypes.WinError()
+    return handle

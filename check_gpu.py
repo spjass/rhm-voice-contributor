@@ -32,4 +32,6 @@ def check():
 
 
 if __name__=="__main__":
+    from windows import signal_running
+    running_handle = signal_running()
     check()

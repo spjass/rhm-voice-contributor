@@ -11,7 +11,12 @@ Paikallinen testi tarvitsee luvallisen synteettisen ääninäytteen. Näytettä 
 1. Avaa `Aanitalkoot-Setup.exe` 64-bittisessä Windowsissa. Valitse NVIDIA tai kokeellinen AMD Radeon. Jos Python 3.12 x64 puuttuu, asennus pyytää luvan sen asentamiseen. Käytä ajantasaista GPU-ajuria. Ohjelmistot ja puhemalli vaativat useita gigatavuja levytilaa ja toimivan verkkoyhteyden.
 2. Avaa Käynnistä-valikon kohdasta **RHM Äänitalkoot** ensin **Testaa näytönohjain**. Valitse hyväksytty synteettinen WAV-ääninäyte. Kaksi paikallista koeottoa tallentuu erilliseen koe-kansioon. Testi ei tarvitse laiteavainta eikä lähetä ottoja.
 3. Käynnistä **Äänitalkoot** samasta valikosta. Varsinaiseen jonoon tarvitaan palvelimen osoite, laiteavain ja luvallinen ääninäyte. Ohjelma ei vaihda CPU-laskentaan GPU:n puuttuessa.
-4. Sulje sovellus ennen päivittämistä tai poistamista. Windowsin asennettujen sovellusten kautta tehtävä poisto jättää Pythonin, käyttäjän koeäänitteet ja laskurit paikalleen.
+
+## Poistaminen
+
+Sulje sovellus myös ilmaisinalueelta ja lopeta mahdollinen näytönohjaintesti. Valitse Käynnistä-valikosta **RHM Äänitalkoot → Poista Äänitalkoot** ja vahvista poisto. Voit myös valita Windowsin asetuksista **Sovellukset → Asennetut sovellukset → RHM Äänitalkoot → Poista**.
+
+Poisto poistaa sovelluksen, sen oman Python-ympäristön ja ladatun puhemallin. Windowsin Python-asennus, koeäänitteet, oma WAV-näytteesi ja laskurit säilyvät. Sulje laiteavain pelin kautta, jos et jatka osallistumista.
 
 Lähdekoodista asentamiseen voi käyttää myös `Install.cmd`-komentoa, jos koneella on valmiiksi Python 3.12 x64, Tkinter ja Python-käynnistin. Tällöin `Test.cmd` ja `Start.cmd` avataan lähdekansiosta.
 

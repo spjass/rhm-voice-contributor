@@ -227,6 +227,8 @@ class Contributor:
 
 
 if __name__=="__main__":
+    from windows import signal_running
+    running_handle = signal_running()
     # pythonw has no console. Model progress reporting expects writable streams.
     if sys.stdout is None:
         sys.stdout=open(os.devnull,"w")

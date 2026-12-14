@@ -1,2 +1,2 @@
-8c9abe132aeeb715652c3516be540b430a4ab9214dad7df2c25e6b35f555a99a  Aanitalkoot-Setup.exe
-77ac695e2200de7d3e89e7112748186f5507434ea4d85bd99701fec284ddc286  rhm-voice-contributor-source.zip
+1cf5e7ca1d501f8cb8d97b8a87316c58ed67d3b4e210c657533f3eaaaa97beeb  Aanitalkoot-Setup.exe
+7b6a7c8fe06cc92b595ed9f2770da0ccb895d48a2065d12060c8c82eaf5ca8fb  rhm-voice-contributor-source.zip

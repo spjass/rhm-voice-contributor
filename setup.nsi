@@ -25,6 +25,7 @@ Page custom ChooseGPU SaveGPU
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenClient
 !define MUI_FINISHPAGE_RUN_TEXT "Avaa Äänitalkoot"
 !insertmacro MUI_PAGE_FINISH
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Poistetaanko Äänitalkoot, sen puhemalli ja ohjelman oma Python-ympäristö? Windowsin Python, ääninäytteet, koeotot ja laskurit säilyvät."
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Finnish"
@@ -33,7 +34,23 @@ Function OpenClient
   Exec '"$INSTDIR\.venv\Scripts\pythonw.exe" "$INSTDIR\contributor.pyw"'
 FunctionEnd
 
+!macro CheckRunning
+  check_running:
+  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\RHM-Aanitalkoot-Active") p.r0'
+  ${If} $0 != 0
+    System::Call 'kernel32::CloseHandle(p r0)'
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Sulje Äänitalkoot myös ilmaisinalueelta ja lopeta näytönohjaintesti. Valitse sitten Yritä uudelleen." IDRETRY check_running
+    Abort
+  ${EndIf}
+!macroend
+
+Function un.onInit
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\RHM-Aanitalkoot"
+  !insertmacro CheckRunning
+FunctionEnd
+
 Function .onInit
+  !insertmacro CheckRunning
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\RHM-Aanitalkoot"
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "Asennus vaatii 64-bittisen Windowsin."
@@ -134,6 +151,7 @@ Section "Äänitalkoot"
   CreateDirectory "$SMPROGRAMS\${APP}"
   CreateShortcut "$SMPROGRAMS\${APP}\Äänitalkoot.lnk" "$INSTDIR\.venv\Scripts\pythonw.exe" '"$INSTDIR\contributor.pyw"' "$INSTDIR\voice.ico"
   CreateShortcut "$SMPROGRAMS\${APP}\Testaa näytönohjain.lnk" "$INSTDIR\Test.cmd" "" "$INSTDIR\voice.ico"
+  CreateShortcut "$SMPROGRAMS\${APP}\Poista Äänitalkoot.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe"
   Goto done
   failed:
   MessageBox MB_ICONSTOP "Asennus epäonnistui. Tarkista näytönohjaimen ajuri, verkkoyhteys ja levytila. Voit ajaa asennuksen uudelleen."
@@ -146,6 +164,7 @@ Section "Uninstall"
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\RHM-Aanitalkoot"
   Delete "$SMPROGRAMS\${APP}\Äänitalkoot.lnk"
   Delete "$SMPROGRAMS\${APP}\Testaa näytönohjain.lnk"
+  Delete "$SMPROGRAMS\${APP}\Poista Äänitalkoot.lnk"
   RMDir "$SMPROGRAMS\${APP}"
   DeleteRegKey HKCU "${UNKEY}"
   RMDir /r "$INSTDIR\.venv"
