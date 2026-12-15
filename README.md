@@ -4,11 +4,11 @@ Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaim
 
 | Järjestelmä | Paketti | Laskenta |
 | --- | --- | --- |
-| Windows x64 | [Asentaja](downloads/Aanitalkoot-Setup.exe) | NVIDIA CUDA 12.6 tai kokeellinen AMD ROCm |
-| macOS, Apple Silicon | [Mac ZIP](downloads/Aanitalkoot-macOS-arm64.zip) | Apple Metal / MPS |
-| Linux x86_64, graafinen työpöytä | [Linux tar.gz](downloads/Aanitalkoot-Linux-x86_64.tar.gz) | NVIDIA CUDA 12.6 |
+| Windows x64 | [Asentaja](https://raw.githubusercontent.com/spjass/rhm-voice-contributor/main/downloads/Aanitalkoot-Setup.exe) | NVIDIA CUDA 12.6 tai kokeellinen AMD ROCm |
+| macOS, Apple Silicon | [Mac ZIP](https://raw.githubusercontent.com/spjass/rhm-voice-contributor/main/downloads/Aanitalkoot-macOS-arm64.zip) | Apple Metal / MPS |
+| Linux x86_64, graafinen työpöytä | [Linux tar.gz](https://raw.githubusercontent.com/spjass/rhm-voice-contributor/main/downloads/Aanitalkoot-Linux-x86_64.tar.gz) | NVIDIA CUDA 12.6 |
 
-[Lähdekoodi](downloads/rhm-voice-contributor-source.zip) · [SHA-256](downloads/Aanitalkoot-SHA256SUMS.txt)
+[Lähdekoodi](https://raw.githubusercontent.com/spjass/rhm-voice-contributor/main/downloads/rhm-voice-contributor-source.zip) · [SHA-256](https://raw.githubusercontent.com/spjass/rhm-voice-contributor/main/downloads/Aanitalkoot-SHA256SUMS.txt)
 
 Äänitys ja lähetys on testattu Apple Silicon -Macilla. Windowsin ja Linuxin GPU-ajoa sekä poistoa ei ole vielä varmennettu oikeilla kohdelaitteilla. Intel-Mac, Linux ARM, Linux Radeon ja pelkkä CPU eivät kuulu näihin paketteihin.
 
