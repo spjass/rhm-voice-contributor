@@ -40,6 +40,7 @@ class CleanupTests(unittest.TestCase):
         for file in (
             ".venv/bin/python",
             "__pycache__/cached",
+            ".aanitalkoot-updates/1.1.0/device.py",
             "koe-abc12345/pass.wav",
             "koe-abc12345/sentence.wav",
         ):

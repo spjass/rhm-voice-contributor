@@ -1,6 +1,6 @@
 # RHM Äänitalkoot
 
-Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaimilla. Asennuspaketit ovat allekirjoittamattomia. Asennus lataa Python-riippuvuudet ja VoxCPM2-mallin verkosta. Varaa useita gigatavuja levytilaa ja pidä kone verkkovirralla. Sovellus ei siirry automaattisesti CPU-ajoon.
+Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaimilla. Ensiasennuspaketeissa ei ole käyttöjärjestelmän koodiallekirjoitusta. Sovelluksen sisäiset päivitykset tarkistetaan erillisellä allekirjoituksella. Asennus lataa Python-riippuvuudet ja VoxCPM2-mallin verkosta. Varaa useita gigatavuja levytilaa ja pidä kone verkkovirralla. Sovellus ei siirry automaattisesti CPU-ajoon.
 
 | Järjestelmä | Paketti | Laskenta |
 | --- | --- | --- |
@@ -13,6 +13,28 @@ Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaim
 Äänitys ja lähetys on testattu Apple Silicon -Macilla. Windowsin ja Linuxin GPU-ajoa sekä poistoa ei ole vielä varmennettu oikeilla kohdelaitteilla. Intel-Mac, Linux ARM, Linux Radeon ja pelkkä CPU eivät kuulu näihin paketteihin.
 
 [Kehittäjän ja katselmoijan opas](CONTRIBUTING.md) kertoo, mistä kirjautuminen, äänen generointi ja tiedonsiirto löytyvät sekä miten muutokset voi testata ilman puhemallia.
+
+## Päivittäminen
+
+**Onko sinulla jo Äänitalkoot?** Jos ikkunassa ei vielä ole **Päivitykset**-välilehteä, asenna versio 1.0.0 kerran käsin. Sulje ensin sovellus kokonaan, myös Windowsin ilmaisinalueelta. Jätä vanha asennus paikalleen, jotta puhemalli säilyy.
+
+- **Windows** – Aja yllä oleva asentaja nykyisen asennuksen päälle. Valitse sama näytönohjain kuin aiemmin.
+- **macOS** – Pura ZIP erilliseen kansioon. Kopioi sen `Aanitalkoot`-kansion sisältö vanhaan sovelluskansioon korvaten samannimiset tiedostot. Säilytä vanha kansio sekä sen `.venv` ja `models`. Avaa vanhassa kansiossa **Asenna.command** ja sen jälkeen **Kaynnista.command**.
+- **Linux** – Pura tar.gz vanhan `Aanitalkoot`-kansion yläkansiossa. Suorita sovelluskansiossa `sh aanitalkoot.sh install` ja `sh aanitalkoot.sh start`.
+
+Asentaja tarkistaa riippuvuudet ja mallin sekä voi ladata puuttuvia tiedostoja. Tarkista käynnistyksen jälkeen versionumero **Päivitykset**-välilehdeltä.
+
+### Sovelluksen sisäiset päivitykset
+
+Sovellus tarkistaa käynnistyessään GitHubista, onko uudempi versio saatavilla. **Päivitykset** näyttää versionumeron ja muutokset. Voit tarkistaa tilanteen itse valitsemalla **Tarkista päivitykset**.
+
+**Asenna päivitykset automaattisesti** on oletuksena päällä. Sovellus odottaa 30 sekuntia ennen latausta. Jos ajo on käynnissä tai tauolla, päivitys odottaa, että valitset **Lopeta**. Voit poistaa automaattiasennuksen käytöstä ja valita **Päivitä nyt** itsellesi sopivalla hetkellä. Tällöinkin päivitys odottaa ajon ja uloskirjautumisen päättymistä.
+
+Sovellus tarkistaa julkaisun Ed25519-allekirjoituksen, lataa vain muuttuneet ohjelmatiedostot ja tarkistaa niiden SHA-256-tiivisteet. Ohjelma avautuu päivityksen jälkeen uudelleen. Äänitys alkaa vasta painamalla **Hyväksy ja käynnistä**. Kirjautuminen, tallennetut resurssirajat, historia ja puhemalli säilyvät.
+
+Jos tarkistus tai lataus epäonnistuu, voit jatkaa nykyisen version käyttöä. Jos uusi versio ei saa ikkunaa käyntiin 45 sekunnissa, käynnistin palauttaa aiemman version. Sama epäonnistunut versio vaatii käsin tehdyn uuden yrityksen. Versiot ja päivitysvalinta ovat asennuskansion hakemistossa `.aanitalkoot-updates`, jonka sovelluksen poisto siivoaa.
+
+Sisäiset päivitykset koskevat asennuspaketista käynnistettyä sovellusta. Käynnistimen, Python-ympäristön, mallin tai itse päivitysmekanismin muutokset voivat vaatia uuden asennuspaketin. Lähdekoodista käynnistetty versio päivitetään käsin.
 
 ## Käynnistä yhdellä painalluksella
 
@@ -116,7 +138,7 @@ Käytä NSIS 3.13:a ja sijoita [Pythonin virallinen x64-asentaja](https://www.py
 
 ## Rajapinta ja rajaukset
 
-Sovellus lähettää HTTPS POST -pyynnöt osoitteeseen `https://retrohockeymanager.net/api/voice-contributor`. Avainta käytetään vain Authorization-otsikossa. Työpyyntö `{"action":"claim"}` palauttaa yhden tehtävän tai tyhjän vastauksen `{"task":null}`. Vastaus sisältää tekstiä ja synteesiasetuksia. Asiakas ei suorita palvelimen antamaa ohjelmakoodia. Varauksen kesto on kymmenen minuuttia. Palautuksessa ovat kentät `action` (submit), `id`, `lease` ja `pcm` (base64, mono 24 kHz, s16le, 0,2–20 s). Palvelimen kuittaus kertoo vastaanotosta. Palvelin siirtää teknisesti kelvolliset otot automaattisesti yhteiseen R2-äänikirjastoon ilman kuuntelua. Alkuperäinen otto säilyy ja eri MP3-tiedosto tallennetaan lisävariaationa. R2-avaimet pysyvät palvelimella. Pelin äänipaketit julkaistaan erikseen. Virhe 401 edellyttää avaimen tarkistusta, 409 hylättyä ottoa ei lähetetä uudelleen, 429 tarkoittaa pyyntörajoitusta.
+Sovellus lähettää HTTPS POST -pyynnöt osoitteeseen `https://retrohockeymanager.net/api/voice-contributor`. Avainta käytetään vain Authorization-otsikossa. Työpyyntö `{"action":"claim"}` palauttaa yhden tehtävän tai tyhjän vastauksen `{"task":null}`. Vastaus sisältää tekstiä ja synteesiasetuksia. Työjonon rajapinnasta saatuja tietoja ei koskaan suoriteta ohjelmakoodina. Varauksen kesto on kymmenen minuuttia. Palautuksessa ovat kentät `action` (submit), `id`, `lease` ja `pcm` (base64, mono 24 kHz, s16le, 0,2–20 s). Palvelimen kuittaus kertoo vastaanotosta. Palvelin siirtää teknisesti kelvolliset otot automaattisesti yhteiseen R2-äänikirjastoon ilman kuuntelua. Alkuperäinen otto säilyy ja eri MP3-tiedosto tallennetaan lisävariaationa. R2-avaimet pysyvät palvelimella. Pelin äänipaketit julkaistaan erikseen. Virhe 401 edellyttää avaimen tarkistusta, 409 hylättyä ottoa ei lähetetä uudelleen, 429 tarkoittaa pyyntörajoitusta.
 
 Tämän asiakasohjelman lähdekoodi on MIT-lisensoitu. Pelipalvelu, ääninäytteet ja repliikit eivät sisälly lisenssiin. Katso `THIRD_PARTY.md`. Älä liitä laiteavaimia, yksityisiä äänitteitä tai tehtäviä julkisiin virheraportteihin.
 

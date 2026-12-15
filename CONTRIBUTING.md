@@ -33,7 +33,7 @@ Käytä Pythonia 3.11 tai 3.12 ja Tkinteriä. Testit käyttävät paikallista pa
 ```sh
 python3.11 -m venv .venv-review
 . .venv-review/bin/activate
-python -m pip install certifi ruff==0.17.7
+python -m pip install certifi "cryptography>=41" ruff==0.17.7
 python -m unittest discover -v
 ruff check .
 ruff format --check .
@@ -48,6 +48,15 @@ Windowsissa luo ympäristö komennolla `py -3.12 -m venv .venv-review` ja aktivo
 | Laitevalinta, ääninäytteen uudelleenkäyttö ja käyttöjärjestelmä | [test_desktop.py](test_desktop.py) |
 | Levyrajat, historia ja tiedonsiirron rajaus | [test_resources.py](test_resources.py) |
 | Poisto, tiedostolinkit ja käyttäjän omat tiedostot | [test_uninstall.py](test_uninstall.py) |
+
+## Allekirjoitetun päivityksen julkaisu
+
+[launcher.py](launcher.py) pitää asennuksen lukittuna myös uudelleenkäynnistyksessä. [updates.py](updates.py) hyväksyy vain julkaisuavaimella allekirjoitetun ilmoituksen, kiinteät tiedostonimet ja nykyistä uudemman version. [update_panel.py](update_panel.py) ohjaa latausta Tk-säikeestä. Testit ovat tiedostossa [test_updates.py](test_updates.py).
+
+1. Käytä julkaisijan tarkastettua, puhdasta työpuuta. Nosta `updates.BASE` kolmen numeron versiona, esimerkiksi `1.0.1`. Varmista, että sovellus toimii myös aiemmalla asennetulla Python-ympäristöllä. Säilytä v1-kanavan tiedostolista, käynnistysprotokolla ja allekirjoitusavain yhteensopivina. Älä julkaise samalla versionumerolla eri sisältöä.
+2. Aja testit ja tallenna lähdekoodi Git-committiin. Suorita `python sign_release.py "Käyttäjälle näkyvä muutoskuvaus"` Python-ympäristössä, jossa on certifi ja cryptography. Työkalu lukee tiedostot HEAD-commitista ja tarkistaa vastaavuuden työpuuhun. Se allekirjoittaa version, commitin, muutoskuvauksen ja tiedostojen tiivisteet. Pidä julkaisijan yksityinen 32 tavun Ed25519-avain repon ulkopuolella, suojaa se ja säilytä erillinen varmuuskopio. Voit antaa avainpolun parametrilla `--key`. Älä jaa avainta tai sen sisältöä.
+3. Rakenna paketit komennolla `sh package.sh`. Tarkista paketit, `downloads/update.signed` ja SHA-256-tiivisteet. Tallenna jakelutiedostot seuraavaan committiin. Vie molemmat commitit main-haaraan yhdessä. Säilytä alkuperäinen lähdekoodicommit historiassa, sillä asiakkaat lataavat tiedostot juuri siitä.
+4. Tarkista julkinen ilmoitus komennolla `python -c "import updates; print(updates.check()[0]['version'])"`. Kokeile päivitystä edellisestä versiosta sekä palautusta erillisessä testiasennuksessa. Pidä todellinen allekirjoitusavain poissa testikoneilta.
 
 ## Muutoksen katselmointi
 

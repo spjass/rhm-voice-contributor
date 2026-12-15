@@ -21,6 +21,12 @@ Linux   $XDG_DATA_HOME/RHM-Aanitalkoot tai ~/.local/share/RHM-Aanitalkoot
 
 Kalervon näyte kirjoitetaan käyttäjäkohtaisen datahakemiston väliaikaiseen alikansioon ja poistetaan normaalin ajon päättyessä. Kaatuminen voi jättää siitä kopion. Älä jaa näytettä. Malli ja ohjelmaympäristö säilyvät asennuskansiossa. Erillisen laitetestin äänet säilyvät paikallisesti, kunnes poistat ne.
 
+Sovelluspäivitykset
+
+Asennuspaketista käynnistetty sovellus pyytää GitHubilta (raw.githubusercontent.com) julkaisun tiedot käynnistyessään sekä valitessasi päivitysten tarkistuksen. Jos asennat päivityksen, sovellus pyytää muuttuneet tiedostot GitHubista. Palvelulle näkyvät IP-osoite, pyynnön aika, sovelluksen nimi ja pyydetty polku. Tiedostojen nimistä voi päätellä esimerkiksi Windowsin käytön. Pyyntöihin ei liitetä RHM-tunnusta, kirjautumisavaimia, resurssitietoja tai äänitteitä.
+
+Automaattiasennuksen poistaminen käytöstä estää automaattisen latauksen ja asennuksen. Käynnistyksen yhteydessä tarkistetaan edelleen uuden version saatavuus. Asetus, päivitystiedostot ja palautuksessa tarvittavat versiot säilyvät paikallisesti asennuskansion .aanitalkoot-updates-hakemistossa. Poisto-ohjelma poistaa ne.
+
 Mitä palvelin saa?
 
 Sovellus käyttää osoitetta https://retrohockeymanager.net/api/voice-contributor. Aiemman testiympäristön avainta ei lähetetä tuotantoon. Onnistunut tuotantokirjautuminen korvaa sen paikallisesti. Kun avaat sovelluksen, se tarkistaa talkoiden tilan myös ennen kirjautumista. RHM-kirjautuminen tapahtuu selaimessa. Salasana annetaan pelille. Selain palauttaa lyhytikäisen kertatunnisteen samalla koneella olevaan sovellukseen osoitteen 127.0.0.1 kautta. Sovellus vaihtaa tunnisteen HTTPS-yhteydellä käyttö- ja uusimisavaimiin. Käyttöavain kestää enintään 8 tuntia. Vaihtuva uusimisavain tallennetaan käyttöjärjestelmän avainsäilöön ja vanhenee 90 vuorokauden käyttötauon jälkeen. Palvelin säilyttää avainten tiivisteet. Älä jaa kirjautumislinkkejä.

@@ -8,6 +8,9 @@ from pathlib import Path
 from client import prompt
 
 folder = Path(__file__).resolve().parent
+# Signed releases share the original installation's model and test directory.
+if folder.parent.name == ".aanitalkoot-updates":
+    folder = folder.parent.parent
 revision = "7936080b41163874f38610f46f438e2c0757f9fd"
 model_path = folder / "models" / revision
 

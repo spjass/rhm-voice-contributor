@@ -26,6 +26,7 @@ class Contributor:
     def __init__(self, root):
         """Attach the UI to root and start polling. Generation requires a separate start."""
         self.root = root
+        self.restart = False
         root.title("Retro Hockey Manager   /   Äänitalkoot")
         if WINDOWS:
             root.iconbitmap(str(Path(__file__).with_name("voice.ico")))
@@ -72,6 +73,9 @@ class Contributor:
         self.vault = Vault() if WINDOWS else KeyringVault()
         self.signing_out = False
         self.dashboard = Dashboard(self.book, pane, directory, self.events.put)
+        from update_panel import UpdatePanel
+
+        self.updates = UpdatePanel(self, globals().get("installed_version"))
         self.restore()
         self.check_campaign()
         root.after(200, self.poll)
@@ -435,7 +439,9 @@ class Contributor:
 
     def _handle_update(self, kind, data):
         """Route a tagged update by kind and keep its data on the Tk thread."""
-        if kind == "availability_error" and not self.running:
+        if kind == "update":
+            self.updates.receive(*data)
+        elif kind == "availability_error" and not self.running:
             self.dashboard.queue.set(data)
         elif kind == "progress":
             self._update_progress(data)
@@ -514,17 +520,35 @@ class Contributor:
                 break
             if not self._handle_event(event):
                 return
+            if self.restart:
+                return
             self.refresh_tray()
         self.root.after(300, self.poll)
 
 
 if __name__ == "__main__":
-    running_handle = signal_running()
+    if "installed_version" not in globals():
+        running_handle = signal_running()
     # pythonw has no console. Model progress reporting expects writable streams.
     if sys.stdout is None:
         sys.stdout = open(os.devnull, "w")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w")
     window = tk.Tk()
-    Contributor(window)
+    app = Contributor(window)
+    if globals().get("trial"):
+        import updates
+
+        def confirm_startup():
+            """Promote this version only after Tk has initialized the dashboard."""
+            try:
+                updates.write_marker(updates.SLOTS / "active", globals()["installed_version"])
+            except OSError:
+                app.close()
+
+        window.after_idle(confirm_startup)
     window.mainloop()
+    if app.restart:
+        from updates import RESTART
+
+        sys.exit(RESTART)

@@ -31,7 +31,7 @@ Page custom ChooseGPU SaveGPU
 !insertmacro MUI_LANGUAGE "Finnish"
 
 Function OpenClient
-  Exec '"$INSTDIR\.venv\Scripts\pythonw.exe" "$INSTDIR\contributor.pyw"'
+  Exec '"$INSTDIR\.venv\Scripts\pythonw.exe" "$INSTDIR\launcher.py"'
 FunctionEnd
 
 ; Both installation and removal must wait until the worker releases its model.
@@ -120,6 +120,9 @@ Section "Äänitalkoot"
   IfFileExists "$Python" pythonReady failed
   pythonReady:
   SetOutPath "$INSTDIR"
+  File "launcher.py"
+  File "updates.py"
+  File "update_panel.py"
   File "contributor.pyw"
   File "client.py"
   File "session.py"
@@ -159,7 +162,7 @@ Section "Äänitalkoot"
   IntCmp $0 0 +2
   Goto failed
   CreateDirectory "$SMPROGRAMS\${APP}"
-  CreateShortcut "$SMPROGRAMS\${APP}\Äänitalkoot.lnk" "$INSTDIR\.venv\Scripts\pythonw.exe" '"$INSTDIR\contributor.pyw"' "$INSTDIR\voice.ico"
+  CreateShortcut "$SMPROGRAMS\${APP}\Äänitalkoot.lnk" "$INSTDIR\.venv\Scripts\pythonw.exe" '"$INSTDIR\launcher.py"' "$INSTDIR\voice.ico"
   CreateShortcut "$SMPROGRAMS\${APP}\Testaa näytönohjain.lnk" "$INSTDIR\Test.cmd" "" "$INSTDIR\voice.ico"
   CreateShortcut "$SMPROGRAMS\${APP}\Poista Äänitalkoot.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe"
   Goto done
@@ -189,6 +192,9 @@ Section "Uninstall"
   ; Only remove the uninstall entry after successful credential and data cleanup.
   cleaned:
   ClearErrors
+  Delete "$INSTDIR\launcher.py"
+  Delete "$INSTDIR\updates.py"
+  Delete "$INSTDIR\update_panel.py"
   Delete "$INSTDIR\contributor.pyw"
   Delete "$INSTDIR\client.py"
   Delete "$INSTDIR\session.py"

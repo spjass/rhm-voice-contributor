@@ -11,7 +11,7 @@ touch "$app/.aanitalkoot-package"
 cp TIETOSUOJA.md README.md LICENSE THIRD_PARTY.md aanitalkoot.sh \
   browser_login.py dashboard.py resources_local.py contributor.pyw check_gpu.py \
   client.py desktop.py device.py install.py session.py synthesis.py totals.py \
-  uninstall.py worker.py "$app/"
+  launcher.py updates.py update_panel.py uninstall.py worker.py "$app/"
 chmod +x "$app/aanitalkoot.sh"
 (
   cd "$stage"
@@ -30,7 +30,7 @@ mkdir "$src"
 cp "$app"/*.py "$app"/*.pyw "$app"/*.md "$app"/LICENSE \
   CONTRIBUTING.md pyproject.toml aanitalkoot.sh package.sh .gitignore build.py \
   setup.nsi voice.ico voice.svg windows.py tray.py Start.cmd Install.cmd Test.cmd \
-  test_client.py test_device.py test_desktop.py test_resources.py test_uninstall.py "$src/"
+  sign_release.py test_updates.py test_client.py test_device.py test_desktop.py test_resources.py test_uninstall.py "$src/"
 (
   cd "$stage"
   zip -qXr rhm-voice-contributor-source.zip rhm-voice-contributor

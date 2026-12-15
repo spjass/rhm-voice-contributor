@@ -45,6 +45,7 @@ case "${1:-}" in
     if [ "$1" = test ]; then
       exec "$python" check_gpu.py
     fi
+    if [ -f .aanitalkoot-package ]; then exec "$python" launcher.py; fi
     exec "$python" contributor.pyw
     ;;
   *) echo "Käyttö: sh aanitalkoot.sh install|test|start|uninstall" >&2; exit 1 ;;

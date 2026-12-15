@@ -61,6 +61,7 @@ def install(gpu):
     pip(
         "install",
         "certifi",
+        "cryptography>=41",
         "psutil==7.0.0",
         *desktop,
         "voxcpm==2.0.3",
