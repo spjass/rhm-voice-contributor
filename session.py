@@ -46,7 +46,9 @@ def _render_pcm(render, job):
         raise GenerationError(type(error).__name__) from error
 
 
-def work(ready, stop, report, claim, submit, load, monitor=False, release_requested=None):
+def work(
+    ready, stop, report, claim, submit, load, monitor=False, release_requested=None, unload=None
+):
     """Process at most one leased job at a time until stop is set.
 
     Args:
@@ -57,6 +59,7 @@ def work(ready, stop, report, claim, submit, load, monitor=False, release_reques
         submit: Accept the original job and the encoded PCM bytes.
         load: Lazily return a callable that maps a job to mono samples.
         monitor: Recheck readiness each second while waiting for work.
+        unload: Optional cleanup callback after dropping a paused renderer.
         release_requested: Optional predicate for freeing GPU state on pause.
 
     Raises:
@@ -72,7 +75,7 @@ def work(ready, stop, report, claim, submit, load, monitor=False, release_reques
             from synthesis import release_cache
 
             render = None
-            release_cache()
+            (unload or release_cache)()
             report("Tauolla. Puhemalli poistettu GPU-muistista.")
 
     while not stop.is_set():

@@ -90,3 +90,94 @@ class RendererTests(unittest.TestCase):
         self.assertIs(calls[0]["prompt_cache"], calls[1]["prompt_cache"])
         self.assertIsNot(calls[1]["prompt_cache"], calls[2]["prompt_cache"])
         self.assertEqual([c["inference_timesteps"] for c in calls], [8, 8, 4])
+
+
+class ModelProcessTests(unittest.TestCase):
+    """Run the actual worker protocol against a tiny local model double."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from threading import Event
+
+        import windows
+        from resources_local import Controls
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "ä test"
+        self.root.mkdir()
+        for name in ("windows.py", "client.py", "session.py"):
+            shutil.copyfile(Path(windows.__file__).with_name(name), self.root / name)
+        self.enterContext(patch.object(windows, "__file__", str(self.root / "windows.py")))
+        self.events = []
+        self.controls = Controls(self.root)
+        self.stop = Event()
+        self.worker = windows.ModelProcess(self.controls, self.stop, self.events.append)
+        self.addCleanup(self.worker.close)
+        (self.root / "synthesis.py").write_text("""
+import os
+def load(reference,report,controls):
+    controls.name="Fake GPU"
+    report("Ladataan mallia")
+    if reference.name=="crash":
+        os._exit(37)
+    if reference.name=="memory":
+        raise RuntimeError("CUDA out of memory: secret")
+    if reference.name=="wait":
+        import time
+        time.sleep(20)
+    os.write(1,b"native progress")
+    controls.memory=lambda:123
+    def render(job):
+        assert job["lease"]==job["id"]=="0"*64
+        if job["text"]=="crash":
+            os._exit(38)
+        return [controls.values["cpu"] / 100, -0.5]*2400
+    return render
+""")
+
+    def test_native_exit_during_load_is_recoverable(self):
+        from session import GenerationError
+
+        with self.assertRaisesRegex(GenerationError, "Ladataan mallia.*0x00000025"):
+            self.worker.start(self.root / "crash")
+        self.worker.close()
+        self.assertIsNone(self.controls.model_process)
+        self.assertIsNone(self.controls.memory)
+
+    def test_job_crash_and_live_limit_changes(self):
+        from session import GenerationError
+
+        self.worker.start(self.root / "ok")
+        self.assertEqual(self.controls.name, "Fake GPU")
+        self.assertEqual(self.controls.memory(), 123)
+        for cpu in (50, 100):
+            self.controls.values["cpu"] = cpu
+            audio = self.worker.render(dict(id="a", lease="b", text="ok"))
+            self.assertEqual(len(audio), 4800)
+            self.assertEqual(audio[0], cpu / 100)
+        with self.assertRaisesRegex(GenerationError, "0x00000026"):
+            self.worker.render(dict(text="crash"))
+
+    def test_memory_error_does_not_expose_debug_text(self):
+        from session import GenerationError
+
+        with self.assertRaisesRegex(GenerationError, "GPU-muisti") as caught:
+            self.worker.start(self.root / "memory")
+        self.assertNotIn("secret", str(caught.exception))
+
+    def test_stop_can_interrupt_a_hung_loader(self):
+        from threading import Timer
+
+        from session import GenerationError
+
+        timer = Timer(0.4, self.stop.set)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        with self.assertRaisesRegex(GenerationError, "keskeytetty"):
+            self.worker.start(self.root / "wait")
+        process = self.worker.process
+        self.worker.close()
+        self.assertIsNotNone(process.poll())

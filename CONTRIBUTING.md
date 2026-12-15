@@ -11,6 +11,10 @@ Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoik
 5. [synthesis.load](synthesis.py) palauttaa funktion, joka tuottaa yhden oton. Saman ajon otot käyttävät mallia ja näytteestä laskettuja piirteitä uudelleen. [Controls.wrap](resources_local.py) mittaa laskenta-ajan ja laskee seuraavan sallitun aloitushetken.
 6. [encode_pcm](client.py) muuntaa näytteet 24 kHz:n monoääneksi. [Jobs.submit](worker.py) lähettää tehtävän tunnisteen, varauksen ja äänidatan. Palvelimen kuittaus kertoo vastaanotosta. Pelipaketin julkaisu tapahtuu erikseen.
 
+## Windowsin malliprosessi
+
+[ModelProcess](windows.py) käynnistää asennetun Pythonin erikseen ja käyttää paikallisia putkia. Työn tunniste ja varaus korvataan nollilla ennen mallikutsua. RHM-yhteys, avaimet ja varaukset pysyvät työpöytäsovelluksessa. Lapsiprosessi lataa mallin kerran ja palauttaa ääninäytteet muistiin. Se suljetaan virheessä, lopetuksessa ja GPU-muistin vapauttavalla tauolla. [Prosessitestit](test_desktop.py) käyttävät pientä testimallia ja pakotettuja lopetuksia. CUDA-ajo varmennetaan erikseen Windowsissa.
+
 ## Säikeet ja tapahtumat
 
 [Contributor.poll](contributor.pyw) lukee tapahtumajonoa Tk-säikeessä. Taustasäikeet eivät päivitä ikkunoita suoraan. [Tray](tray.py) välittää Windowsin ilmaisinalueen komennot samaan jonoon.
@@ -33,7 +37,7 @@ Käytä Pythonia 3.11 tai 3.12 ja Tkinteriä. Testit käyttävät paikallista pa
 ```sh
 python3.11 -m venv .venv-review
 . .venv-review/bin/activate
-python -m pip install certifi "cryptography>=41" ruff==0.17.7
+python -m pip install certifi psutil==7.0.0 "cryptography>=41" ruff==0.17.7
 python -m unittest discover -v
 ruff check .
 ruff format --check .

@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import ssl
+import sys
 import tempfile
 import time
 import wave
@@ -259,6 +260,7 @@ class _QueueSession:
         self.backoff = 5
         self.next_check = 0
         self.active = False
+        self.renderer = None
 
     def permitted(self) -> bool:
         """Refresh campaign state when due, then check local readiness and limits."""
@@ -283,7 +285,23 @@ class _QueueSession:
 
         if self.controls is None:
             return load(self.reference, self.report)
+        if sys.platform == "win32":
+            from windows import ModelProcess
+
+            self.renderer = ModelProcess(self.controls, self.stop, self.report)
+            self.renderer.start(self.reference)
+            return self.controls.wrap(self.renderer.render)
         return self.controls.wrap(load(self.reference, self.report, self.controls))
+
+    def unload(self):
+        """Dispose of the isolated Windows worker or release the local GPU cache."""
+        if self.renderer is not None:
+            self.renderer.close()
+            self.renderer = None
+        else:
+            from synthesis import release_cache
+
+            release_cache()
 
     def should_release(self):
         """Check whether the campaign or the user's pause rules require unloading."""
@@ -303,6 +321,7 @@ class _QueueSession:
             self.load_renderer,
             monitor=self.controls is not None,
             release_requested=self.should_release if self.release_requested else None,
+            unload=self.unload,
         )
 
     def _retry_delay(self, error: Exception) -> int:
@@ -352,9 +371,15 @@ class _QueueSession:
                     )
                     self.stop.wait(1)
                     continue
-                self._attempt()
+                try:
+                    self._attempt()
+                finally:
+                    if self.renderer is not None:
+                        self.unload()
                 return
             except (GenerationError, URLError, TimeoutError, ConnectionError) as error:
+                if self.stop.is_set():
+                    return
                 delay = self._retry_delay(error)
             # Let the traceback release the renderer before waiting for another attempt.
             self.stop.wait(delay)

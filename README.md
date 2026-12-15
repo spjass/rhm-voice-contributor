@@ -16,7 +16,7 @@ Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaim
 
 ## Päivittäminen
 
-**Onko sinulla jo Äänitalkoot?** Jos ikkunassa ei vielä ole **Päivitykset**-välilehteä, asenna versio 1.0.0 kerran käsin. Sulje ensin sovellus kokonaan, myös Windowsin ilmaisinalueelta. Jätä vanha asennus paikalleen, jotta puhemalli säilyy.
+**Onko sinulla jo Äänitalkoot?** Jos ikkunassa ei vielä ole **Päivitykset**-välilehteä, asenna uusin versio kerran käsin. Sulje ensin sovellus kokonaan, myös Windowsin ilmaisinalueelta. Jätä vanha asennus paikalleen, jotta puhemalli säilyy.
 
 - **Windows** – Aja yllä oleva asentaja nykyisen asennuksen päälle. Valitse sama näytönohjain kuin aiemmin.
 - **macOS** – Pura ZIP erilliseen kansioon. Kopioi sen `Aanitalkoot`-kansion sisältö vanhaan sovelluskansioon korvaten samannimiset tiedostot. Säilytä vanha kansio sekä sen `.venv` ja `models`. Avaa vanhassa kansiossa **Asenna.command** ja sen jälkeen **Kaynnista.command**.
@@ -88,6 +88,12 @@ Asennus tarvitaan vain kerran. Asennuskansion siirtäminen voi rikkoa virtuaaliy
 
 1. Avaa `Aanitalkoot-Setup.exe` 64-bittisessä Windowsissa. Valitse NVIDIA tai kokeellinen AMD Radeon. Jos Python 3.12 x64 puuttuu, asennus pyytää luvan sen asentamiseen. Käytä ajantasaista GPU-ajuria. Ohjelmistot ja puhemalli vaativat useita gigatavuja levytilaa ja toimivan verkkoyhteyden.
 2. Avaa Käynnistä-valikosta **RHM Äänitalkoot → Äänitalkoot** ja valitse **Hyväksy ja käynnistä**.
+
+### Jos mallin lataus keskeytyy Windowsissa
+
+Avaa **Päivitykset** ja tarkista, että käytössäsi on vähintään versio 1.0.1. Jos käytössä on 1.0.0, valitse **Tarkista päivitykset** ja **Päivitä nyt** ennen ajon aloittamista.
+
+Windowsissa työjonon puhemalli toimii erillisessä prosessissa. Jos se sulkeutuu, sovellus näyttää viimeisen vaiheen sekä virhetyypin tai prosessin lopetuskoodin. Kirjoita molemmat muistiin mahdollista virheraporttia varten. Käynnissä olevan latauksen voi keskeyttää valitsemalla **Lopeta**. Jos sovellus ilmoittaa GPU-muistin loppuneen, tarkista **Resurssit**-välilehden GPU-muistiraja ja sulje muita näytönohjainta käyttäviä ohjelmia. Malliprosessin virheitä ja resurssitietoja ei lähetetä RHM:lle.
 
 ## Poistaminen
 

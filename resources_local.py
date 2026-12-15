@@ -158,6 +158,7 @@ class Controls:
         self.started = None
         self.work_lock = threading.Lock()
         self.memory = None
+        self.model_process = None
         self.name = ""
         self.reason = ""
         self.closed = threading.Event()
@@ -240,8 +241,13 @@ class Controls:
                     cpu=process.cpu_percent() / (os.cpu_count() or 1),
                     ram=process.memory_info().rss / GB,
                 )
-                if self.memory:
-                    values["vram"] = self.memory() / GB
+                child = self.model_process
+                if child is not None and child.is_running():
+                    values["cpu"] += child.cpu_percent() / (os.cpu_count() or 1)
+                    values["ram"] += child.memory_info().rss / GB
+                memory = self.memory
+                if memory:
+                    values["vram"] = memory() / GB
                 if hasattr(process, "io_counters"):
                     io = process.io_counters()
                     if last_io:

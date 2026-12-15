@@ -1,7 +1,22 @@
-"""Local machine preferences. No activity data leaves the device."""
+"""Windows desktop integration and isolated, local-only GPU inference."""
 
+import base64
 import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+from array import array
 from ctypes import wintypes
+from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from session import GenerationError
 
 
 class LastInput(ctypes.Structure):
@@ -50,3 +65,204 @@ def signal_running():
     if not handle:
         raise ctypes.WinError()
     return handle
+
+
+def _failure(error):
+    """Classify a local failure without disclosing paths, text, logs or credentials."""
+    detail = str(error).lower()
+    code = getattr(error, "winerror", None)
+    if code == 1455 or "paging file" in detail:
+        return "Windowsin muisti tai sivutustiedosto ei riitä (1455)"
+    if "cuda out of memory" in detail or "hip out of memory" in detail:
+        return "GPU-muisti ei riitä. Tarkista VRAM-raja ja sulje muita GPU-sovelluksia"
+    if (
+        isinstance(error, MemoryError)
+        or "not enough memory" in detail
+        or "allocate memory" in detail
+    ):
+        return "Keskusmuisti ei riitä"
+    if isinstance(error, FileNotFoundError) or "missing model" in detail:
+        return "Mallista tai asennuksesta puuttuu tiedosto"
+    if isinstance(code, int):
+        return f"Windows-virhe {code}"
+    if "cuda driver" in detail or "nvidia driver" in detail:
+        return "Tarkista NVIDIA-ajuri"
+    if "cuda" in detail:
+        return "CUDA-virhe"
+    return type(error).__name__
+
+
+def _serve(send):
+    """Load once on the child main thread, then handle one local job at a time."""
+    from types import SimpleNamespace
+
+    from synthesis import load
+
+    setup = json.loads(sys.stdin.buffer.readline())
+    controls = SimpleNamespace(values=setup["limits"], memory=None, name="")
+    # Size native thread pools before torch or the numerical libraries initialize.
+    threads = max(1, (os.cpu_count() or 1) * controls.values["cpu"] // 100)
+    os.environ.update(OMP_NUM_THREADS=str(threads), MKL_NUM_THREADS=str(threads))
+
+    def progress(label):
+        send({"phase": label, "name": controls.name, "pid": os.getpid()})
+
+    render = load(Path(setup["reference"]), progress, controls)
+    send({"ready": True, "memory": controls.memory()})
+    for line in sys.stdin.buffer:
+        packet = json.loads(line)
+        controls.values = packet["limits"]
+        samples = render(packet["job"])
+        if not 4800 <= len(samples) <= 480000:
+            raise ValueError("Invalid sample count")
+        raw = array("f", samples).tobytes()
+        send({"audio": base64.b64encode(raw).decode("ascii"), "memory": controls.memory()})
+
+
+def _child():
+    """Reserve a pipe for messages before importing any native audio libraries."""
+    # Some native dependencies write directly to fd 1, bypassing sys.stdout.
+    with os.fdopen(os.dup(1), "wb") as channel:
+        os.dup2(2, 1)
+
+        def send(message):
+            channel.write(json.dumps(message).encode("ascii") + b"\n")
+            channel.flush()
+
+        try:
+            _serve(send)
+        except Exception as error:
+            send({"error": _failure(error)})
+
+
+class ModelProcess:
+    """Keep PyTorch and CUDA out of the Tk process, including during GPU cleanup."""
+
+    def __init__(self, controls, stop, report):
+        """Use live resource controls, a cancellation event and a local UI callback."""
+        self.controls = controls
+        self.stop = stop
+        self.report = report
+        self.phase = "Malliprosessin käynnistys"
+        self.process = None
+        self.messages = Queue(maxsize=10)
+        self.allocated = 0
+
+    def start(self, reference):
+        """Load the verified reference in an isolated Python from the installed venv."""
+        executable = Path(sys.executable)
+        if executable.name.lower() == "pythonw.exe":
+            executable = executable.with_name("python.exe")
+        self.process = subprocess.Popen(
+            [str(executable), "-I", "-B", "-u", "-X", "utf8", str(Path(__file__).resolve())],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        Thread(target=self._read, args=(self.process.stdout,), daemon=True).start()
+        self.controls.memory = lambda: self.allocated
+        result = self._request({"reference": str(reference)})
+        if not result.get("ready"):
+            raise GenerationError("Mallin alustus epäonnistui")
+
+    def _track(self, pid):
+        """Measure the interpreter, which can run below a Windows venv launcher."""
+        import psutil
+
+        try:
+            child = psutil.Process(pid)
+            if pid == self.process.pid or child.ppid() == self.process.pid:
+                child.cpu_percent()
+                self.controls.model_process = child
+        except psutil.Error:
+            pass
+
+    def _read(self, stream):
+        """Keep blocking Windows pipe reads off the thread that handles Stop."""
+        try:
+            with stream:
+                # 20 s at 24 kHz as base64 float32 plus the JSON envelope.
+                for line in iter(lambda: stream.readline(2_600_000), b""):
+                    if not line.endswith(b"\n"):
+                        break
+                    self.messages.put(line)
+        except OSError:
+            pass
+        finally:
+            self.messages.put(None)
+
+    def _exited(self):
+        """Expose a numeric Windows exit status, never the child's stderr."""
+        try:
+            code = self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            return GenerationError(f"{self.phase} · malliprosessin yhteys katkesi")
+        return GenerationError(f"{self.phase} · 0x{code & 0xFFFFFFFF:08X}")
+
+    def _request(self, packet):
+        """Apply the current limits and wait interruptibly for this single reply."""
+        packet["limits"] = {key: self.controls.values[key] for key in ("cpu", "vram")}
+        try:
+            self.process.stdin.write(json.dumps(packet).encode("ascii") + b"\n")
+            self.process.stdin.flush()
+        except OSError as error:
+            raise self._exited() from error
+        deadline = time.monotonic() + 300
+        while not self.stop.is_set() and time.monotonic() < deadline:
+            try:
+                line = self.messages.get(timeout=0.2)
+            except Empty:
+                continue
+            if line is None:
+                raise self._exited()
+            reply = json.loads(line)
+            if "error" in reply:
+                raise GenerationError(self.phase + " · " + reply["error"])
+            if "phase" not in reply:
+                self.allocated = reply["memory"]
+                return reply
+            if self.controls.model_process is None:
+                self._track(reply["pid"])
+            self.controls.name = reply["name"]
+            self.phase = reply["phase"]
+            self.report(self.phase)
+        raise GenerationError(
+            self.phase + " · keskeytetty" if self.stop.is_set() else self.phase + " · aikakatkaisu"
+        )
+
+    def render(self, job):
+        """Send validated speech parameters without real lease identifiers."""
+        self.phase = "Puheen tuottaminen"
+        result = self._request({"job": dict(job, id="0" * 64, lease="0" * 64)})
+        return array("f", base64.b64decode(result["audio"], validate=True))
+
+    def close(self):
+        """Release all native allocations on pause, cancellation, failure or logout."""
+        child = self.controls.model_process
+        self.controls.model_process = None
+        self.controls.memory = None
+        if self.process is None:
+            return
+        try:
+            self.process.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            if child is not None and child.pid != self.process.pid:
+                import psutil
+
+                try:
+                    if child.ppid() == self.process.pid:
+                        child.kill()
+                except psutil.Error:
+                    pass
+            self.process.kill()
+            self.process.wait()
+        self.process = None
+
+
+if __name__ == "__main__":
+    _child()

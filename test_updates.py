@@ -29,6 +29,7 @@ class ReleaseTests(unittest.TestCase):
         self.enterContext(
             patch.multiple(
                 updates,
+                BASE="1.0.0",
                 ROOT=self.root,
                 SLOTS=self.slots,
                 PUBLIC_KEY=self.key.public_key().public_bytes_raw(),
@@ -96,7 +97,7 @@ class ReleaseTests(unittest.TestCase):
     def test_real_process_switch_and_rollback(self):
         # Exercise the packaged entry point, including paths with spaces, without Tk or a GPU.
         shutil.copy(self.source / "launcher.py", self.root)
-        code = (self.source / "updates.py").read_text()
+        code = (self.source / "updates.py").read_text() + '\nBASE = "1.0.0"\n'
         (self.root / "updates.py").write_text(
             code + "\nPUBLIC_KEY = " + repr(updates.PUBLIC_KEY) + "\n"
         )

@@ -69,12 +69,15 @@ def load(reference, report, controls=None):
         MODELSCOPE_OFFLINE="1",
         TRANSFORMERS_OFFLINE="1",
     )
+    report("Käynnistetään PyTorch…")
     import torch
     import torchaudio
+    report("Käynnistetään VoxCPM2…")
     from voxcpm import VoxCPM
 
     if not model_path.is_dir():
         raise RuntimeError("Missing model")
+    report("Alustetaan näytönohjainta…")
     device, name = accelerator(torch)
 
     def configure():
@@ -98,6 +101,7 @@ def load(reference, report, controls=None):
         str(model_path), local_files_only=True, load_denoiser=False, optimize=False, device=device
     )
 
+    report("Käsitellään Kalervon ääninäytettä…")
     generate = cached_generator(model.tts_model, reference)
     resample = torchaudio.transforms.Resample(model.tts_model.sample_rate, 24000)
 
