@@ -15,6 +15,8 @@ Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoik
 
 [ModelProcess](windows.py) käynnistää asennetun Pythonin erikseen ja käyttää paikallisia putkia. Työn tunniste ja varaus korvataan nollilla ennen mallikutsua. RHM-yhteys, avaimet ja varaukset pysyvät työpöytäsovelluksessa. Lapsiprosessi lataa mallin kerran ja palauttaa ääninäytteet muistiin. Se suljetaan virheessä, lopetuksessa ja GPU-muistin vapauttavalla tauolla. [Prosessitestit](test_desktop.py) käyttävät pientä testimallia ja pakotettuja lopetuksia. CUDA-ajo varmennetaan erikseen Windowsissa.
 
+Windowsin NVIDIA-versio lukee [mallipainot](synthesis.py) yksi tensori kerrallaan. Tarkistussummat ja BF16-tiedoston otsakkeen koko koskevat vain lukittua malliversiota. Mallia vaihdettaessa varmista myös painojen tietotyypit, järjestys, koot ja yhteensopivuus VoxCPM2:n kanssa sekä testaa lataus ja generointi Windowsissa.
+
 ## Säikeet ja tapahtumat
 
 [Contributor.poll](contributor.pyw) lukee tapahtumajonoa Tk-säikeessä. Taustasäikeet eivät päivitä ikkunoita suoraan. [Tray](tray.py) välittää Windowsin ilmaisinalueen komennot samaan jonoon.

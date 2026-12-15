@@ -1,13 +1,49 @@
+import hashlib
+import io
+import json
 import unittest
 from unittest.mock import Mock, patch
 
 import desktop
+import synthesis
 from client import endpoint
 from device import SERVER, KeyringVault
 from synthesis import accelerator
 
 
 class DesktopTests(unittest.TestCase):
+    def test_streamed_weights(self):
+        header = (
+            json.dumps(
+                {
+                    name: {"shape": [1], "data_offsets": [start, start + 2], "dtype": "BF16"}
+                    for name, start in [("second", 2), ("first", 0)]
+                }
+            )
+            .encode()
+            .ljust(71496)
+        )
+        raw = len(header).to_bytes(8, "little") + header + b"abcd"
+        torch = Mock()
+
+        def read(data):
+            with patch("pathlib.Path.open", return_value=io.BytesIO(data)):
+                return synthesis._stream_weights(torch, "cuda", Mock())
+
+        with patch.multiple(
+            synthesis,
+            _HEADER_SHA=hashlib.sha256(header).hexdigest(),
+            _WEIGHTS_SHA=hashlib.sha256(raw).hexdigest(),
+        ):
+            with self.assertRaises(synthesis.ModelIntegrityError):
+                read(raw[:8] + b"!" + raw[9:])
+            torch.frombuffer.assert_not_called()
+            self.assertEqual(list(read(raw)), ["first", "second"])
+            self.assertEqual([c.args[0] for c in torch.frombuffer.call_args_list], [b"ab", b"cd"])
+            for bad in (raw[:-1], raw[:-1] + b"!", raw + b"!"):
+                with self.assertRaises(synthesis.ModelIntegrityError):
+                    read(bad)
+
     def test_metal(self):
         torch = Mock()
         with patch("sys.platform", "darwin"):

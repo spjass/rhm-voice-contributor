@@ -69,6 +69,8 @@ def signal_running():
 
 def _failure(error):
     """Classify a local failure without disclosing paths, text, logs or credentials."""
+    if type(error).__name__ == "ModelIntegrityError":
+        return "Mallin tarkistussumma ei täsmää. Tarkista mallitiedostot"
     detail = str(error).lower()
     code = getattr(error, "winerror", None)
     if code == 1455 or "paging file" in detail:

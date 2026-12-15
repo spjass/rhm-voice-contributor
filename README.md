@@ -91,9 +91,9 @@ Asennus tarvitaan vain kerran. Asennuskansion siirtäminen voi rikkoa virtuaaliy
 
 ### Jos mallin lataus keskeytyy Windowsissa
 
-Avaa **Päivitykset** ja tarkista, että käytössäsi on vähintään versio 1.0.1. Jos käytössä on 1.0.0, valitse **Tarkista päivitykset** ja **Päivitä nyt** ennen ajon aloittamista.
+Avaa **Päivitykset** ja tarkista, että käytössäsi on vähintään versio 1.0.2. Jos käytössä on vanhempi versio, valitse **Tarkista päivitykset** ja **Päivitä nyt** ennen ajon aloittamista.
 
-Windowsissa työjonon puhemalli toimii erillisessä prosessissa. Jos se sulkeutuu, sovellus näyttää viimeisen vaiheen sekä virhetyypin tai prosessin lopetuskoodin. Kirjoita molemmat muistiin mahdollista virheraporttia varten. Käynnissä olevan latauksen voi keskeyttää valitsemalla **Lopeta**. Jos sovellus ilmoittaa GPU-muistin loppuneen, tarkista **Resurssit**-välilehden GPU-muistiraja ja sulje muita näytönohjainta käyttäviä ohjelmia. Malliprosessin virheitä ja resurssitietoja ei lähetetä RHM:lle.
+Windowsissa NVIDIA-korteilla malli ladataan osissa. Työjonon puhemalli toimii erillisessä prosessissa. Jos se sulkeutuu, sovellus näyttää viimeisen vaiheen sekä virhetyypin tai prosessin lopetuskoodin. Kirjoita molemmat muistiin mahdollista virheraporttia varten. Käynnissä olevan latauksen voi keskeyttää valitsemalla **Lopeta**. Jos sovellus ilmoittaa GPU-muistin loppuneen, tarkista **Resurssit**-välilehden GPU-muistiraja ja sulje muita näytönohjainta käyttäviä ohjelmia. Malliprosessin virheitä ja resurssitietoja ei lähetetä RHM:lle.
 
 ## Poistaminen
 
