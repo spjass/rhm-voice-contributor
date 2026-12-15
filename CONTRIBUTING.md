@@ -1,6 +1,6 @@
 # Äänitalkoot kehittäjälle ja katselmoijalle
 
-Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoikeuksista ja R2-tallennuksesta. Asiakas käyttää kokeiluversiossa stagingia. Pidä oikeat avaimet, ääninäytteet ja ladatut mallit repon ulkopuolella.
+Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoikeuksista ja R2-tallennuksesta. Asiakas käyttää tuotantopalvelua. Käytä testeissä valekutsuja, jotta et varaa oikeita tehtäviä. Pidä oikeat avaimet, ääninäytteet ja ladatut mallit repon ulkopuolella.
 
 ## Seuraa yhden oton matkaa
 

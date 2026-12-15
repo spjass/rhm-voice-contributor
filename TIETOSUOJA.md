@@ -1,5 +1,5 @@
 ÄÄNITALKOOT • TIETOSUOJASELOSTE
-15.12.2026 • Työpöytäsovellus ja RHM:n äänitysjono
+16.12.2026 • Työpöytäsovellus ja RHM:n äänitysjono
 
 Mihin osallistun?
 
@@ -23,7 +23,7 @@ Kalervon näyte kirjoitetaan käyttäjäkohtaisen datahakemiston väliaikaiseen 
 
 Mitä palvelin saa?
 
-Kokeilu käyttää osoitetta staging.retrohockeymanager.net. Kun avaat sovelluksen, se tarkistaa talkoiden tilan myös ennen kirjautumista. RHM-kirjautuminen tapahtuu selaimessa. Salasana annetaan pelille. Selain palauttaa lyhytikäisen kertatunnisteen samalla koneella olevaan sovellukseen osoitteen 127.0.0.1 kautta. Sovellus vaihtaa tunnisteen HTTPS-yhteydellä käyttö- ja uusimisavaimiin. Käyttöavain kestää enintään 8 tuntia. Vaihtuva uusimisavain tallennetaan käyttöjärjestelmän avainsäilöön ja vanhenee 90 vuorokauden käyttötauon jälkeen. Palvelin säilyttää avainten tiivisteet. Älä jaa kirjautumislinkkejä.
+Sovellus käyttää osoitetta https://retrohockeymanager.net/api/voice-contributor. Aiemman testiympäristön avainta ei lähetetä tuotantoon. Onnistunut tuotantokirjautuminen korvaa sen paikallisesti. Kun avaat sovelluksen, se tarkistaa talkoiden tilan myös ennen kirjautumista. RHM-kirjautuminen tapahtuu selaimessa. Salasana annetaan pelille. Selain palauttaa lyhytikäisen kertatunnisteen samalla koneella olevaan sovellukseen osoitteen 127.0.0.1 kautta. Sovellus vaihtaa tunnisteen HTTPS-yhteydellä käyttö- ja uusimisavaimiin. Käyttöavain kestää enintään 8 tuntia. Vaihtuva uusimisavain tallennetaan käyttöjärjestelmän avainsäilöön ja vanhenee 90 vuorokauden käyttötauon jälkeen. Palvelin säilyttää avainten tiivisteet. Älä jaa kirjautumislinkkejä.
 
 RHM yhdistää pelitilin tunnisteen, käyttäjänimen ja kirjautumisversion palvelimen luomaan satunnaiseen yhteystunnisteeseen. Se ei ole koneen laitetunnus. Uusi kirjautuminen voi luoda samalle tietokoneelle uuden yhteyden. Palvelin käsittelee yhteyden luonti-, voimassaolo-, viimeisimmän tilakyselyn ja peruutustietoja osallistumisen ja oikeuksien hallintaan. Tilakyselyitä tehdään myös tauolla. Pelkkää asennusta ei ilmoiteta RHM:lle.
 

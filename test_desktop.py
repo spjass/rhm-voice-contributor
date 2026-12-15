@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 
 import desktop
 from client import endpoint
-from device import SERVERS, KeyringVault
+from device import SERVER, KeyringVault
 from synthesis import accelerator
 
 
@@ -31,7 +31,7 @@ class DesktopTests(unittest.TestCase):
         vault.api = Mock()
         vault.api.get_password.return_value = None
         self.assertIsNone(vault.read())
-        url = endpoint(SERVERS[0])
+        url = endpoint(SERVER)
         vault.save(url, "a" * 64)
         vault.api.get_password.return_value = vault.api.set_password.call_args.args[2]
         self.assertEqual(vault.read(), (url, "a" * 64))

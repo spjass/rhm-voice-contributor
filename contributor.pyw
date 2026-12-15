@@ -13,14 +13,11 @@ from tkinter import ttk
 from client import can_run, endpoint
 from dashboard import Dashboard, progress
 from desktop import HAS_IDLE, MAC, WINDOWS, data_dir, idle, on_ac, signal_running
-from device import SERVERS, KeyringVault, Vault, logout
+from device import SERVER, KeyringVault, Vault, logout
 from totals import Totals
 
 if WINDOWS:
     from tray import Tray
-
-# The first configured origin is the staging target for this pilot build.
-SERVER = SERVERS[0]
 
 
 class Contributor:
@@ -130,7 +127,7 @@ class Contributor:
             text=(
                 "Käynnistämällä hyväksyt näytönohjaimen, sähkön ja verkon käytön Retro Hockey Managerin "
                 "kaupalliseen selostukseen. Sovellus hakee Kalervon ääninäytteen ja seuraavat tekstit "
-                "automaattisesti. Se lähettää luodut äänet tarkistettavaksi ja mahdolliseen julkaisuun. "
+                "automaattisesti. Se lähettää luodut äänet RHM:n yhteiseen äänikirjastoon. "
                 "Resurssitiedot pysyvät koneellasi. Laskenta jatkuu myös akulla, ellet rajaa sitä."
             ),
         ).grid(row=3, column=0, columnspan=3, pady=10, sticky="w")

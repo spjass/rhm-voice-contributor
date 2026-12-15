@@ -2,9 +2,9 @@ import unittest
 from unittest.mock import Mock
 
 from client import endpoint
-from device import SERVERS, Device, Vault, logout
+from device import SERVER, Device, Vault, logout
 
-URL = endpoint(SERVERS[0])
+URL = endpoint(SERVER)
 CODE, ACCESS, REFRESH, NEXT, ROTATED = (c * 64 for c in "abcde")
 FIRST = dict(access=ACCESS, refresh=REFRESH, expiresIn=28800)
 SECOND = dict(access=NEXT, refresh=ROTATED, expiresIn=28800)
@@ -79,8 +79,8 @@ class DeviceTests(unittest.TestCase):
 
     def test_no_cross_server_reuse(self):
         self.vault.save(URL, REFRESH)
-        with self.assertRaises(PermissionError):
-            Device(endpoint(SERVERS[1]), "", self.vault, self.connect).claim()
+        with self.assertRaises(ValueError):
+            Device(endpoint("https://pilot.example"), "", self.vault, self.connect).claim()
         with self.assertRaises(ValueError):
             Device(endpoint("https://example.org"), CODE, self.vault, self.connect)
         self.connect.assert_not_called()
@@ -98,6 +98,22 @@ class DeviceTests(unittest.TestCase):
         logout(URL, self.vault, self.connect)
         self.post.assert_called_once_with(action="logout")
         self.assertIsNone(self.vault.item)
+
+    def test_pilot_credentials_are_ignored_on_both_backends(self):
+        import json
+
+        from device import KeyringVault
+
+        self.assertEqual(URL, "https://retrohockeymanager.net/api/voice-contributor")
+        old = json.dumps(["https://pilot.example/api/voice-contributor", REFRESH])
+        windows = Vault.__new__(Vault)
+        windows.api = Mock()
+        windows.api.CredRead.return_value = {"CredentialBlob": old.encode()}
+        keyring = KeyringVault.__new__(KeyringVault)
+        keyring.api = Mock()
+        keyring.api.get_password.return_value = old
+        self.assertIsNone(windows.read())
+        self.assertIsNone(keyring.read())
 
     def test_credential_bytes(self):
         vault = Vault.__new__(Vault)

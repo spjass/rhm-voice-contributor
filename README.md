@@ -1,6 +1,6 @@
 # RHM Äänitalkoot
 
-Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaimilla. Kokeilupaketit ovat allekirjoittamattomia. Asennus lataa Python-riippuvuudet ja VoxCPM2-mallin verkosta. Varaa useita gigatavuja levytilaa ja pidä kone verkkovirralla. Sovellus ei siirry automaattisesti CPU-ajoon.
+Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaimilla. Asennuspaketit ovat allekirjoittamattomia. Asennus lataa Python-riippuvuudet ja VoxCPM2-mallin verkosta. Varaa useita gigatavuja levytilaa ja pidä kone verkkovirralla. Sovellus ei siirry automaattisesti CPU-ajoon.
 
 | Järjestelmä | Paketti | Laskenta |
 | --- | --- | --- |
@@ -10,25 +10,27 @@ Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaim
 
 [Lähdekoodi](downloads/rhm-voice-contributor-source.zip) · [SHA-256](downloads/Aanitalkoot-SHA256SUMS.txt)
 
-Paketit ovat kokeellisia. Macilla on tarkistettu ikkunan avaus, puhekirjaston latautuminen ja pieni MPS-lasku. Apple Silicon -Macilla on myös tuotettu ja lähetetty viisi testiottoa stagingiin. Intel-Mac, Linux ARM, Linux Radeon ja pelkkä CPU eivät kuulu näihin paketteihin.
+Äänitys ja lähetys on testattu Apple Silicon -Macilla. Windowsin ja Linuxin GPU-ajoa sekä poistoa ei ole vielä varmennettu oikeilla kohdelaitteilla. Intel-Mac, Linux ARM, Linux Radeon ja pelkkä CPU eivät kuulu näihin paketteihin.
 
 [Kehittäjän ja katselmoijan opas](CONTRIBUTING.md) kertoo, mistä kirjautuminen, äänen generointi ja tiedonsiirto löytyvät sekä miten muutokset voi testata ilman puhemallia.
 
 ## Käynnistä yhdellä painalluksella
 
-Avaa Äänitalkoot ja valitse **Hyväksy ja käynnistä**. Tämän kokeiluversion kohde on `https://staging.retrohockeymanager.net`. Toiminto edellyttää päivitettyä palvelinta ja ylläpitäjän jakeluun hyväksymää Kalervon ääninäytettä.
+Avaa Äänitalkoot ja valitse **Hyväksy ja käynnistä**. Pelkkä sovelluksen avaaminen ei aloita äänitystä. Kirjautuminen tapahtuu osoitteessa [retrohockeymanager.net](https://retrohockeymanager.net/voice-contributor).
+
+**Aiemman testiversion käyttäjä** — Kirjaudu vanhasta versiosta ulos ennen päivitystä, jos se on vielä käytössä. Tuotantoversio pyytää uuden kirjautumisen. Vanhaa avainta ei lähetetä tuotantoon. Uusi kirjautuminen korvaa sen paikallisesti.
 
 **Yritä automaattisesti uudelleen, jos generointi keskeytyy** on pois päältä aina sovelluksen avautuessa. Äänitys alkaa vasta painamalla **Hyväksy ja käynnistä**. Kun valitset uudelleenyrityksen, tilapäisen synteesivirheen jälkeen sovellus odottaa minuutin, tarkistaa ajoehdot ja hakee tehtävän uudelleen. Yhteyskatkoissa odotus on 5–60 sekuntia. Valinnan poistaminen lopettaa ajon virheeseen. Tyhjän jonon odotus jatkuu kummallakin asetuksella. Tauko, Lopeta, käyttöoikeuden menetys ja talkoiden päättäminen estävät automaattisen jatkamisen. Suljettu tai kaatunut sovellus täytyy avata itse.
 
 Ensimmäisellä kerralla kirjaudu selaimessa RHM-käyttäjätunnuksella ja salasanalla. Jos olet jo kirjautunut, vahvista tili. Kutsukoodia ei tarvita. Selaimen on oltava samalla koneella ja sallittava paluu paikalliseen osoitteeseen 127.0.0.1. Jos käytät vain kertakirjautumista, kirjaudu ensin peliin oletusselaimessa. Sovellus jatkaa automaattisesti.
 
-Seuraavilla kerroilla sama painike aloittaa työn. Sovellus hakee ääninäytteen, varaa yhden tekstin kerrallaan, tuottaa äänen ja lähettää sen tarkistukseen. Tyhjä jono tarkistetaan minuutin välein. Käyttäjän ei tarvitse käsitellä tiedostoja, osoitteita tai laiteavaimia.
+Seuraavilla kerroilla sama painike aloittaa työn tallennetulla kirjautumisella. Sovellus hakee Kalervon näytteen ja seuraavan tekstin automaattisesti. Tyhjä jono tarkistetaan minuutin välein. Normaalissa käytössä et tarvitse omaa WAV-tiedostoa.
 
 ## Tietosuoja ja resurssit
 
 [Tietosuojaseloste](TIETOSUOJA.md) on luettavissa myös sovelluksessa. Resurssitietoja, edes GPU:n mallia, ei lähetetä RHM:lle.
 
-Yleiskatsaus näyttää yhteisen jonon. Prosentti kertoo, monestako tehtävästä on vähintään tarkastettava otto. Hylätty tai eristetty otto palauttaa tehtävän puuttuvien määrään. Varattu tehtävä on äänittämättä, kunnes palvelin vastaanottaa oton. Tilanne tarkistetaan ajon aikana noin 15 sekunnin välein ja lähetyksen jälkeen. Pitkä otto voi viivästyttää päivitystä. Talkoiden päättäminen sulkee palvelimen yhteydet.
+Yleiskatsaus näyttää kaikille yhteisen jonon. Prosentti kertoo, kuinka suuresta osasta tehtäviä palvelin on vastaanottanut oton. Varatut tehtävät lasketaan keskeneräisiksi. Hylätty tai eristetty otto palauttaa tehtävän puuttuvien määrään. Tilanne tarkistetaan ajon aikana noin 15 sekunnin välein. Pitkä otto voi viivästyttää päivitystä.
 
 Valitse **Resurssit**-välilehdeltä profiili tai säädä rajoja liukusäätimillä ja paina **Tallenna asetukset**. Profiilit säätävät GPU:n työaikatavoitetta ja CPU-säiemäärää. Levytilaraja pysyy samana profiilia vaihdettaessa. Rajat vaikuttavat tuleviin ottoihin. GPU-säädin lisää taukoja, eikä rajoita hetkellistä kuormaa. CPU-raja koskee PyTorchin sisäisiä säikeitä, GPU-muistiraja sen omaa varaajaa. Jo varattu muisti voi vapautua vasta työn päättyessä.
 
@@ -84,21 +86,21 @@ Radeon edellyttää Windows 11:tä ja [AMD:n tukemaa laitetta](https://rocm.docs
 
 ## Osallistuminen
 
-Äänitalkoot-kokeilu tuottaa Retro Hockey Managerin selostusta. Osallistuminen on vapaaehtoista. Näytönohjaimen käyttö voi kasvattaa sähkölaskua, lämmittää konetta ja hidastaa muita sovelluksia. Käytä omaa konettasi tai pyydä koneen omistajalta lupa.
+Äänitalkoot tuottaa Retro Hockey Managerin selostusta. Osallistuminen on vapaaehtoista. Näytönohjaimen käyttö voi kasvattaa sähkölaskua, lämmittää konetta ja hidastaa muita sovelluksia. Käytä omaa konettasi tai pyydä koneen omistajalta lupa.
 
 ### Kirjautuminen ja laiteavain
 
 Sovellus tallentaa vaihtuvan uusimisavaimen käyttöjärjestelmän avainnippuun (Windows Credential Manager, macOS Keychain tai Linux Secret Service). Tarvitset uuden vahvistuksen 90 päivän käyttötauon jälkeen. Valitse **Lopeta** ja sitten **Kirjaudu ulos**, jos haluat poistaa kirjautumisen. Uloskirjautuminen tarvitsee verkkoyhteyden.
 
-Laskenta alkaa heti, myös akulla. Voit rajata sen verkkovirtaan tai tuetulla työpöydällä viiden minuutin käyttämättömyyteen. Tauko vaikuttaa viimeistään nykyisen oton jälkeen.
+Painikkeella käynnistetty laskenta jatkuu oletuksena myös akulla. Voit rajata sen verkkovirtaan tai tuetulla työpöydällä viiden minuutin käyttämättömyyteen. Tauko vaikuttaa viimeistään nykyisen oton jälkeen.
 
-Kun valitset **Vain kun kone on ollut käyttämättä 5 minuuttia**, myös **Vapauta GPU-muisti tauon aikana** tulee valituksi. Voit muuttaa jälkimmäistä valintaa erikseen ennen käynnistystä. Sovellus poistaa puhemallin GPU-muistista ja tyhjentää PyTorchin vapaan välimuistin tauolla. Ajuri voi edelleen varata hieman muistia. Malli ladataan uudelleen paikalliselta levyltä vasta seuraavaa tehtävää varten. Tämä voi hidastaa ensimmäistä ottoa tauon jälkeen. Lyhyet GPU-tehorajan säätötauot eivät pura mallia.
+Kun valitset **Vain kun kone on ollut käyttämättä 5 minuuttia**, myös **Vapauta GPU-muisti tauon aikana** tulee valituksi. Voit muuttaa jälkimmäistä valintaa erikseen ennen käynnistystä. Sovellus poistaa puhemallin GPU-muistista ja tyhjentää PyTorchin vapaan välimuistin tauolla. Ajuri voi edelleen varata hieman muistia. Malli ladataan uudelleen paikalliselta levyltä vasta seuraavaa tehtävää varten. Tämä voi hidastaa ensimmäistä ottoa tauon jälkeen. Lyhyet GPU:n työaikatavoitteen säätötauot eivät pura mallia.
 
 Lopeta hylkää lähettämättömän tuloksen. Jo alkanut lähetys voi valmistua. Sulkeminen odottaa työn päättymistä, jotta väliaikainen ääninäyte voidaan poistaa. Älä jaa näytettä. Automaattista käynnistystä ei asenneta.
 
 Paikallinen GPU-testi on vapaaehtoinen ja erillinen. Se käyttää omaa luvallista synteettistä WAV-näytettä ja tuottaa kaksi koeääntä paikalliseen koe-kansioon. Windowsissa valitse **Testaa näytönohjain**, Macilla **Testaa.command** tai Linuxissa `sh aanitalkoot.sh test`.
 
-Palvelin vastaanottaa laiteavaimen, tehtävän ja varauksen tunnisteet sekä äänen. Palvelin voi nähdä IP-osoitteesi. Ylläpitäjä voi tarkistaa otot ja valita niitä kaupalliseen peliin. Sulkeminen ei poista aiemmin lähetettyjä ottoja. Sulje kadonnut avain heti pelin /voice-contributor-sivulta. Ylläpitäjä näkee osallistujatunnisteen, otot sekä tarkistustulokset. Tekninen tarkistus ei varmista sanoja tai puhujaa.
+Palvelin vastaanottaa laiteavaimen, tehtävän ja varauksen tunnisteet sekä äänen. Palvelin voi nähdä IP-osoitteesi. Ylläpitäjä voi tarkistaa otot ja valita niitä kaupalliseen peliin. Sulkeminen ei poista aiemmin lähetettyjä ottoja. Sulje kadonnut avain [laitteiden hallinnasta](https://retrohockeymanager.net/voice-contributor). Ylläpitäjä näkee osallistujatunnisteen, otot sekä tarkistustulokset. Tekninen tarkistus ei varmista sanoja tai puhujaa.
 
 ## Laskurit ja Windowsin ilmaisinalue
 
@@ -114,14 +116,14 @@ Käytä NSIS 3.13:a ja sijoita [Pythonin virallinen x64-asentaja](https://www.py
 
 ## Rajapinta ja rajaukset
 
-Sovellus lähettää HTTPS POST -pyynnöt polkuun `/api/voice-contributor`. Avainta käytetään vain Authorization-otsikossa. Työpyyntö `{"action":"claim"}` palauttaa yhden tehtävän tai tyhjän vastauksen `{"task":null}`. Vastaus sisältää tekstiä ja synteesiasetuksia. Asiakas ei suorita palvelimen antamaa ohjelmakoodia. Varauksen kesto on kymmenen minuuttia. Palautuksessa ovat kentät `action` (submit), `id`, `lease` ja `pcm` (base64, mono 24 kHz, s16le, 0,2–20 s). Palvelimen kuittaus kertoo vastaanotosta. Stagingin palvelin siirtää teknisesti kelvolliset otot automaattisesti yhteiseen R2-äänikirjastoon ilman kuuntelua. R2-avaimet pysyvät palvelimella. Pelin äänipaketit julkaistaan erikseen. Virhe 401 edellyttää avaimen tarkistusta, 409 hylättyä ottoa ei lähetetä uudelleen, 429 tarkoittaa pyyntörajoitusta.
+Sovellus lähettää HTTPS POST -pyynnöt osoitteeseen `https://retrohockeymanager.net/api/voice-contributor`. Avainta käytetään vain Authorization-otsikossa. Työpyyntö `{"action":"claim"}` palauttaa yhden tehtävän tai tyhjän vastauksen `{"task":null}`. Vastaus sisältää tekstiä ja synteesiasetuksia. Asiakas ei suorita palvelimen antamaa ohjelmakoodia. Varauksen kesto on kymmenen minuuttia. Palautuksessa ovat kentät `action` (submit), `id`, `lease` ja `pcm` (base64, mono 24 kHz, s16le, 0,2–20 s). Palvelimen kuittaus kertoo vastaanotosta. Palvelin siirtää teknisesti kelvolliset otot automaattisesti yhteiseen R2-äänikirjastoon ilman kuuntelua. Alkuperäinen otto säilyy ja eri MP3-tiedosto tallennetaan lisävariaationa. R2-avaimet pysyvät palvelimella. Pelin äänipaketit julkaistaan erikseen. Virhe 401 edellyttää avaimen tarkistusta, 409 hylättyä ottoa ei lähetetä uudelleen, 429 tarkoittaa pyyntörajoitusta.
 
 Tämän asiakasohjelman lähdekoodi on MIT-lisensoitu. Pelipalvelu, ääninäytteet ja repliikit eivät sisälly lisenssiin. Katso `THIRD_PARTY.md`. Älä liitä laiteavaimia, yksityisiä äänitteitä tai tehtäviä julkisiin virheraportteihin.
 
 
 ### Pysyvän kirjautumisen rajapintasopimus
 
-Sama POST-osoite ja Bearer-otsikko. Vastauksille `Cache-Control: no-store`. Avaimia ei kirjata lokeihin. Pysyvä kirjautuminen on rajattu osoitteisiin `https://staging.retrohockeymanager.net` ja `https://retrohockeymanager.net`.
+Sama POST-osoite ja Bearer-otsikko. Vastauksille `Cache-Control: no-store`. Sovellus ei kirjaa avaimia lokeihin. Pysyvä kirjautuminen on rajattu tuotannon rajapintaan.
 
 - Selain saa RHM-istunnon perusteella kertakäyttöisen 60 sekunnin tunnisteen ja välittää sen sovellukselle paikallisesti. Sovellus kuuntelee satunnaisessa portissa enintään kymmenen minuuttia ja vaihtaa tunnisteen avaimiin `pair`-pyynnöllä.
 - Sovellus tarkistaa talkoiden tilan ennen kirjautumista tyhjällä saatavuuspyynnöllä. Kirjautumisen jälkeen `status` palauttaa tilan, käyttäjänimen, tehtävien määrän ja puuttuvien ottojen määrän. HTTP 423 keskeyttää työn tilapäisesti ja 410 päättää sen.

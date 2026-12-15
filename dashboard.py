@@ -87,7 +87,7 @@ class Dashboard:
         )
         self.bar = ttk.Progressbar(pane, maximum=100)
         self.bar.grid(row=12, column=0, columnspan=3, sticky="ew")
-        ttk.Label(pane, text="Sisältää tarkastusta odottavat otot.").grid(
+        ttk.Label(pane, text="Sisältää palvelimen vastaanottamat otot.").grid(
             row=13, column=0, columnspan=3, sticky="w"
         )
         self.live_line = tk.StringVar()

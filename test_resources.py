@@ -141,7 +141,7 @@ class CampaignTests(unittest.TestCase):
         from unittest.mock import Mock, call
 
         from client import endpoint
-        from device import SERVERS
+        from device import SERVER
         from worker import Ended, run
 
         device = Mock()
@@ -155,7 +155,7 @@ class CampaignTests(unittest.TestCase):
             patch("worker.time.monotonic", side_effect=[0, 1, 20]),
         ):
             run(
-                endpoint(SERVERS[0]),
+                endpoint(SERVER),
                 vault,
                 lambda: True,
                 stop,
@@ -171,7 +171,7 @@ class CampaignTests(unittest.TestCase):
         from unittest.mock import Mock, call
 
         from client import endpoint
-        from device import SERVERS
+        from device import SERVER
         from worker import run
 
         device = Mock()
@@ -184,7 +184,7 @@ class CampaignTests(unittest.TestCase):
 
         with patch("worker.authorize", return_value=device):
             run(
-                endpoint(SERVERS[0]),
+                endpoint(SERVER),
                 Mock(),
                 lambda: True,
                 stop,
@@ -195,13 +195,13 @@ class CampaignTests(unittest.TestCase):
 
     def test_availability_has_no_device_or_settings_payload(self):
         from client import endpoint
-        from device import SERVERS
+        from device import SERVER
         from worker import campaign
 
         with patch("worker.build_opener") as create:
             opener = create.return_value
             opener.open.return_value.__enter__.return_value.read.return_value = b'{"mode":"ended"}'
-            self.assertEqual(campaign(endpoint(SERVERS[0])), {"mode": "ended"})
+            self.assertEqual(campaign(endpoint(SERVER)), {"mode": "ended"})
             request = opener.open.call_args.args[0]
             self.assertIsNone(request.data)
             self.assertEqual(

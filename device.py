@@ -7,15 +7,23 @@ import time
 from client import endpoint
 from worker import Ended, Jobs
 
-SERVERS = ("https://staging.retrohockeymanager.net", "https://retrohockeymanager.net")
+SERVER = "https://retrohockeymanager.net"
+API_URL = endpoint(SERVER)
 
 
 def origin(url: str) -> str:
-    """Resolve an exact API URL to an allowed login origin or raise ValueError."""
-    for server in SERVERS:
-        if endpoint(server) == url:
-            return server
-    raise ValueError("Unknown device server")
+    """Accept only the production coordinator for pairing and credential renewal."""
+    if url != API_URL:
+        raise ValueError("Unknown device server")
+    return SERVER
+
+
+def _saved_login(value: str) -> tuple[str, str] | None:
+    """Ignore credentials from pilot builds. Pairing replaces them only on success."""
+    url, secret = json.loads(value)
+    if not valid(secret) or not isinstance(url, str):
+        raise ValueError("Invalid credential")
+    return (url, secret) if url == API_URL else None
 
 
 RENEW_EARLY_SECONDS = 15 * 60
@@ -47,13 +55,11 @@ class Vault:
             if exc.winerror == 1168:
                 return None
             raise
-        url, secret = json.loads(item["CredentialBlob"].decode("utf-8"))
-        if not valid(secret) or not isinstance(url, str):
-            raise ValueError("Invalid credential")
-        return url, secret
+        return _saved_login(item["CredentialBlob"].decode("utf-8"))
 
     def save(self, url: str, secret: str) -> None:
         """Replace the refresh secret for the given API URL in the OS credential store."""
+        origin(url)
         self.api.CredWrite(
             dict(
                 Type=self.api.CRED_TYPE_GENERIC,
@@ -188,14 +194,11 @@ class KeyringVault:
         value = self.api.get_password(TARGET, "RHM")
         if value is None:
             return None
-        url, secret = json.loads(value)
-        origin(url)
-        if not valid(secret):
-            raise ValueError("Invalid credential")
-        return url, secret
+        return _saved_login(value)
 
     def save(self, url: str, secret: str) -> None:
         """Replace the refresh secret for the given API URL in the OS credential store."""
+        origin(url)
         self.api.set_password(TARGET, "RHM", json.dumps([url, secret]))
 
     def clear(self) -> None:
