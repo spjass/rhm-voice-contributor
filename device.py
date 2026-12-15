@@ -55,7 +55,11 @@ class Vault:
             if exc.winerror == 1168:
                 return None
             raise
-        return _saved_login(item["CredentialBlob"].decode("utf-8"))
+        # pywin32 311 writes a WCHAR string but CredRead returns the raw bytes.
+        # Older clients may have stored the same ASCII JSON as UTF-8.
+        blob = item["CredentialBlob"]
+        encoding = "utf-16-le" if blob.startswith(b"[\x00") else "utf-8"
+        return _saved_login(blob.decode(encoding))
 
     def save(self, url: str, secret: str) -> None:
         """Replace the refresh secret for the given API URL in the OS credential store."""
@@ -66,7 +70,7 @@ class Vault:
                 TargetName=TARGET,
                 UserName="RHM",
                 Persist=self.api.CRED_PERSIST_LOCAL_MACHINE,
-                CredentialBlob=json.dumps([url, secret]).encode("utf-8"),
+                CredentialBlob=json.dumps([url, secret]),
             ),
             0,
         )

@@ -1,3 +1,4 @@
+import sys
 import unittest
 from unittest.mock import Mock
 
@@ -115,12 +116,32 @@ class DeviceTests(unittest.TestCase):
         self.assertIsNone(windows.read())
         self.assertIsNone(keyring.read())
 
-    def test_credential_bytes(self):
+    def test_windows_credential_text_round_trip(self):
         vault = Vault.__new__(Vault)
         vault.api = Mock()
         vault.save(URL, REFRESH)
-        vault.api.CredRead.return_value = vault.api.CredWrite.call_args.args[0]
+        # pywin32 converts text to WCHAR on write and returns raw bytes on read.
+        text = vault.api.CredWrite.call_args.args[0]["CredentialBlob"]
+        self.assertIsInstance(text, str)
+        vault.api.CredRead.return_value = {"CredentialBlob": text.encode("utf-16-le")}
         self.assertEqual(vault.read(), (URL, REFRESH))
+
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows Credential Manager")
+    def test_windows_real_credential_store(self):
+        from secrets import token_hex
+        from unittest.mock import patch
+
+        # Use a unique target so a test can never overwrite the participant's login.
+        with patch("device.TARGET", "RHM-Aanitalkoot/test-" + token_hex(16)):
+            vault = Vault()
+            try:
+                vault.save(URL, REFRESH)
+                self.assertEqual(vault.read(), (URL, REFRESH))
+                vault.save(URL, ROTATED)
+                self.assertEqual(vault.read(), (URL, ROTATED))
+            finally:
+                vault.clear()
+            self.assertIsNone(vault.read())
 
 
 class AutomaticTests(unittest.TestCase):
