@@ -1,49 +1,132 @@
-# Äänitalkoot
+# RHM Äänitalkoot
 
-**Kutsukokeilu, allekirjoittamaton kehitysversio.** Windowsin GPU-ajoa ei ole varmennettu laitteella.
+Sovellus tuottaa Retro Hockey Managerin selostusta vapaaehtoisten näytönohjaimilla. Kokeilupaketit ovat allekirjoittamattomia. Asennus lataa Python-riippuvuudet ja VoxCPM2-mallin verkosta. Varaa useita gigatavuja levytilaa ja pidä kone verkkovirralla. Sovellus ei siirry automaattisesti CPU-ajoon.
 
-[Lataa Windows-asentaja (26 Mt)](https://github.com/spjass/rhm-voice-contributor/raw/refs/heads/main/downloads/Aanitalkoot-Setup.exe) · [Asentajan lähdekoodi](downloads/rhm-voice-contributor-source.zip) · [SHA-256-tarkistussummat](downloads/Aanitalkoot-SHA256SUMS.txt)
+| Järjestelmä | Paketti | Laskenta |
+| --- | --- | --- |
+| Windows x64 | [Asentaja](downloads/Aanitalkoot-Setup.exe) | NVIDIA CUDA 12.6 tai kokeellinen AMD ROCm |
+| macOS, Apple Silicon | [Mac ZIP](downloads/Aanitalkoot-macOS-arm64.zip) | Apple Metal / MPS |
+| Linux x86_64, graafinen työpöytä | [Linux tar.gz](downloads/Aanitalkoot-Linux-x86_64.tar.gz) | NVIDIA CUDA 12.6 |
 
-Paikallinen testi tarvitsee luvallisen synteettisen ääninäytteen. Näytettä ei jaeta tässä repossa. Äänitalkoisiin osallistuminen edellyttää erillistä kutsua ja käytössä olevaa palvelinta.
+[Lähdekoodi](downloads/rhm-voice-contributor-source.zip) · [SHA-256](downloads/Aanitalkoot-SHA256SUMS.txt)
 
-## Asennus
+Paketit ovat kokeellisia. Macilla on tarkistettu ikkunan avaus, puhekirjaston latautuminen ja pieni MPS-lasku. Apple Silicon -Macilla on myös tuotettu ja lähetetty viisi testiottoa stagingiin. Intel-Mac, Linux ARM, Linux Radeon ja pelkkä CPU eivät kuulu näihin paketteihin.
+
+[Kehittäjän ja katselmoijan opas](CONTRIBUTING.md) kertoo, mistä kirjautuminen, äänen generointi ja tiedonsiirto löytyvät sekä miten muutokset voi testata ilman puhemallia.
+
+## Käynnistä yhdellä painalluksella
+
+Avaa Äänitalkoot ja valitse **Hyväksy ja käynnistä**. Tämän kokeiluversion kohde on `https://staging.retrohockeymanager.net`. Toiminto edellyttää päivitettyä palvelinta ja ylläpitäjän jakeluun hyväksymää Kalervon ääninäytettä.
+
+**Yritä automaattisesti uudelleen, jos generointi keskeytyy** on pois päältä aina sovelluksen avautuessa. Äänitys alkaa vasta painamalla **Hyväksy ja käynnistä**. Kun valitset uudelleenyrityksen, tilapäisen synteesivirheen jälkeen sovellus odottaa minuutin, tarkistaa ajoehdot ja hakee tehtävän uudelleen. Yhteyskatkoissa odotus on 5–60 sekuntia. Valinnan poistaminen lopettaa ajon virheeseen. Tyhjän jonon odotus jatkuu kummallakin asetuksella. Tauko, Lopeta, käyttöoikeuden menetys ja talkoiden päättäminen estävät automaattisen jatkamisen. Suljettu tai kaatunut sovellus täytyy avata itse.
+
+Ensimmäisellä kerralla kirjaudu selaimessa RHM-käyttäjätunnuksella ja salasanalla. Jos olet jo kirjautunut, vahvista tili. Kutsukoodia ei tarvita. Selaimen on oltava samalla koneella ja sallittava paluu paikalliseen osoitteeseen 127.0.0.1. Jos käytät vain kertakirjautumista, kirjaudu ensin peliin oletusselaimessa. Sovellus jatkaa automaattisesti.
+
+Seuraavilla kerroilla sama painike aloittaa työn. Sovellus hakee ääninäytteen, varaa yhden tekstin kerrallaan, tuottaa äänen ja lähettää sen tarkistukseen. Tyhjä jono tarkistetaan minuutin välein. Käyttäjän ei tarvitse käsitellä tiedostoja, osoitteita tai laiteavaimia.
+
+## Tietosuoja ja resurssit
+
+[Tietosuojaseloste](TIETOSUOJA.md) on luettavissa myös sovelluksessa. Resurssitietoja, edes GPU:n mallia, ei lähetetä RHM:lle.
+
+Yleiskatsaus näyttää yhteisen jonon. Prosentti kertoo, monestako tehtävästä on vähintään tarkastettava otto. Hylätty tai eristetty otto palauttaa tehtävän puuttuvien määrään. Varattu tehtävä on äänittämättä, kunnes palvelin vastaanottaa oton. Tilanne tarkistetaan ajon aikana noin 15 sekunnin välein ja lähetyksen jälkeen. Pitkä otto voi viivästyttää päivitystä. Talkoiden päättäminen sulkee palvelimen yhteydet.
+
+Valitse **Resurssit**-välilehdeltä profiili tai säädä rajoja liukusäätimillä ja paina **Tallenna asetukset**. Profiilit säätävät GPU:n työaikatavoitetta ja CPU-säiemäärää. Levytilaraja pysyy samana profiilia vaihdettaessa. Rajat vaikuttavat tuleviin ottoihin. GPU-säädin lisää taukoja, eikä rajoita hetkellistä kuormaa. CPU-raja koskee PyTorchin sisäisiä säikeitä, GPU-muistiraja sen omaa varaajaa. Jo varattu muisti voi vapautua vasta työn päättyessä.
+
+**Levytilan enimmäiskäyttö** on 6–100 Gt. Uuden asennuksen oletus on 10 Gt. Raja kattaa puhemallin (noin 4,96 Gt), paikalliset koeäänitteet, väliaikaisen näytteen ja sovelluksen käyttäjätiedot, myös mittaushistorian. Jonon äänitteet lähetetään muistista. Työ ja historian tallennus odottavat, jos seuraavalle kirjoitukselle ei jää 6 Mt työvaraa. Sovellus ei varaa tilaa etukäteen eikä poista tiedostoja, vaikka laskisit rajaa alle nykyisen käytön. Raja ei koske asennuspaketteja, Python-ympäristöä eikä järjestelmän omia välimuisteja.
+
+Historia säilyttää 30 vrk paikallisia mittauksia. Valitse mittari ja aikaväli, osoita kuvaajaa nähdäksesi arvot. GPU-teho ja lämpötila edellyttävät yhteensopivaa NVIDIA-ajuria ja nvidia-smi-työkalua. Macilla käytetään saatavilla olevaa GPU-lukemaa ja jaettua muistia. Puuttuva lukema näkyy viivana. Energia-arvio koskee vain mitattua GPU-tehoa generoinnin aikana.
+
+## macOS
+
+1. Käytä Apple Silicon -konetta, ajantasaista macOS:ää ja [python.orgin](https://www.python.org/downloads/macos/) Python 3.12- tai 3.11-asennusta, jossa on Tk. Käytä natiivia arm64-Pythonia. Asenna tarvittaessa myös FFmpeg, esimerkiksi Homebrew-komennolla `brew install ffmpeg`.
+2. Pura ZIP ja siirrä **Aanitalkoot** omaan lopulliseen kansioonsa ennen asennusta. Avaa **Asenna.command** ja vahvista lataus kirjaimella **k**. Odota Valmis-ilmoitusta.
+3. Avaa **Kaynnista.command**. Pidä pääteikkuna auki ajon ajan. Jos .command-tiedostot eivät käynnisty, tarkista paketin alkuperä ja käytä alla olevia päätekomentoja puretussa kansiossa.
+4. Poista asennus avaamalla **Poista.command**. Katso [poisto-ohje](#poistaminen).
+
+## Linux
+
+1. Käytä x86_64-työpöytää, CUDA 12.6 -yhteensopivaa NVIDIA-ajuria ja Pythonia 3.11 tai 3.12. Tarkista että `nvidia-smi` tunnistaa kortin. Esimerkiksi Ubuntu 24.04:ssä asenna tarvittavat työkalut komennolla `sudo apt install python3 python3-venv python3-tk ffmpeg libsndfile1 gnome-keyring xprintidle`. Pysyvä kirjautuminen tarvitsee avoimen Secret Service -avainnipun.
+2. Pura arkisto omaan lopulliseen kansioonsa komennolla `tar -xzf Aanitalkoot-Linux-x86_64.tar.gz` ja siirry sinne komennolla `cd Aanitalkoot`. Käytä tavallista käyttäjätiliä.
+3. Suorita alla olevat komennot yksi kerrallaan. Vastaa asennuskysymykseen **k**.
+4. Viiden minuutin automaattitauko on käytettävissä X11-istunnossa, jos xprintidle on asennettu. Waylandissa laskenta jatkuu myös konetta käytettäessä. Jos pöytäkone ei raportoi verkkovirtaa ja ajo jää tauolle, tarkista virtalähde ja poista tarvittaessa valinta **Vain verkkovirralla**.
+5. Poista asennus komennolla `sh aanitalkoot.sh uninstall`. Katso [poisto-ohje](#poistaminen).
+
+### Macin ja Linuxin päätekomennot
+
+```sh
+sh aanitalkoot.sh install
+sh aanitalkoot.sh start
+```
+
+Asennus tarvitaan vain kerran. Asennuskansion siirtäminen voi rikkoa virtuaaliympäristön. Macilla ja Linuxissa **Pienennä** jättää sovelluksen käyntiin. Ikkunan sulkeminen lopettaa ajon.
+
+## Windows
 
 1. Avaa `Aanitalkoot-Setup.exe` 64-bittisessä Windowsissa. Valitse NVIDIA tai kokeellinen AMD Radeon. Jos Python 3.12 x64 puuttuu, asennus pyytää luvan sen asentamiseen. Käytä ajantasaista GPU-ajuria. Ohjelmistot ja puhemalli vaativat useita gigatavuja levytilaa ja toimivan verkkoyhteyden.
-2. Avaa Käynnistä-valikon kohdasta **RHM Äänitalkoot** ensin **Testaa näytönohjain**. Valitse hyväksytty synteettinen WAV-ääninäyte. Kaksi paikallista koeottoa tallentuu erilliseen koe-kansioon. Testi ei tarvitse laiteavainta eikä lähetä ottoja.
-3. Käynnistä **Äänitalkoot** samasta valikosta. Varsinaiseen jonoon tarvitaan palvelimen osoite, laiteavain ja luvallinen ääninäyte. Ohjelma ei vaihda CPU-laskentaan GPU:n puuttuessa.
+2. Avaa Käynnistä-valikosta **RHM Äänitalkoot → Äänitalkoot** ja valitse **Hyväksy ja käynnistä**.
 
 ## Poistaminen
 
-Sulje sovellus myös ilmaisinalueelta ja lopeta mahdollinen näytönohjaintesti. Valitse Käynnistä-valikosta **RHM Äänitalkoot → Poista Äänitalkoot** ja vahvista poisto. Voit myös valita Windowsin asetuksista **Sovellukset → Asennetut sovellukset → RHM Äänitalkoot → Poista**.
+1. Valitse **Lopeta** ja odota työn päättymistä. Valitse **Kirjaudu ulos** verkkoyhteyden ollessa käytössä, jotta myös palvelimen laiteyhteys sulkeutuu. Sulje sovellus, myös Windowsin ilmaisinalueelta, sekä mahdollinen GPU-testi. Siirrä säilytettävät koeäänet muualle.
+2. **Windows** — Asetukset → Sovellukset → Asennetut sovellukset → RHM Äänitalkoot → Poista. Vaihtoehtoisesti avaa Käynnistä-valikosta **Poista Äänitalkoot**.
+3. **Mac** — Avaa asennuskansion **Poista.command** ja kirjoita `POISTA`.
+4. **Linux** — Suorita asennuskansiossa `sh aanitalkoot.sh uninstall` ja kirjoita `POISTA`.
 
-Poisto poistaa sovelluksen, sen oman Python-ympäristön ja ladatun puhemallin. Windowsin Python-asennus, koeäänitteet, oma WAV-näytteesi ja laskurit säilyvät. Sulje laiteavain pelin kautta, jos et jatka osallistumista.
+Poisto koskee tämän käyttöjärjestelmäkäyttäjän paikallista kirjautumista ja dataa kaikista saman käyttäjän Äänitalkoot-asennuksista sekä valitun asennuksen omaa mallia, Python-ympäristöä ja koeottoja. Käyttäjän omat WAV-tiedostot, erilliset asennukset, ladatut asennuspaketit, järjestelmän Python, jaetut välimuistit, varmuuskopiot ja jo lähetetyt äänet säilyvät. Pelkkä paikallinen poisto ei peruuta palvelinyhteyttä. Voit sulkea sen pelin /voice-contributor-sivulla.
+
+Tarkista, että asennuksesta poistuivat `models/<malliversio>`, `.venv` ja koeotot. Käyttäjäkansion sijainti on [tietosuojaselosteessa](TIETOSUOJA.md). Tarkista ettei siellä ole asetuksia, tietokantoja tai näytettä. Kirjautumisen nimi avainnipussa on `RHM-Aanitalkoot/device-v1`. Jos poisto keskeytyy, avaa avainnippu ja yritä uudelleen ennen käsin poistamista. Windowsin poistotoiminto tarvitsee asennetun Python 3.12:n. Macin ja Linuxin poisto edellyttää toimivaa sovelluksen Python-ympäristöä. Vanhemmissa paketeissa näitä poistotoimintoja ei välttämättä ole.
+
+### Windowsin lähdekoodiasennus
 
 Lähdekoodista asentamiseen voi käyttää myös `Install.cmd`-komentoa, jos koneella on valmiiksi Python 3.12 x64, Tkinter ja Python-käynnistin. Tällöin `Test.cmd` ja `Start.cmd` avataan lähdekansiosta.
 
 Radeon edellyttää Windows 11:tä ja [AMD:n tukemaa laitetta](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html). Asennus käyttää [ROCm 7.2.1:n Windows-paketteja](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html). PyTorchin laitetuki ei takaa mallin kaikkien laskutoimitusten toimivuutta. Älä jaa mallin ääninäytettä ilman jakeluoikeutta. Vastaanottaja voi käyttää kopiota muuhunkin äänentuotantoon.
 
-Kutsuttujen osallistujien Windows-kokeilu tuottaa Retro Hockey Managerin selostusta. Osallistuminen on vapaaehtoista. Näytönohjaimen käyttö voi kasvattaa sähkölaskua, lämmittää konetta ja hidastaa muita sovelluksia. Käytä omaa konettasi tai pyydä koneen omistajalta lupa.
-
 ## Osallistuminen
 
-Kirjaudu peliin ja avaa oman pelipalvelimesi /voice-contributor. Lunasta ylläpitäjän kertakutsu 24 tunnin sisällä. Kopioi kahdeksan tuntia voimassa oleva avain sovellukseen ja anna palvelimen HTTPS-osoite ilman polkua. Uusi avain samalla sivulla tarvittaessa. Se sulkee vanhan avaimen. Älä jaa avainta. Valitse pelin käyttöön hyväksytty synteettinen WAV-näyte. Näyte pysyy koneella, mutta syntyvä puhe voi kuulostaa samalta. Älä käytä toisen ihmisen ääntä.
+Äänitalkoot-kokeilu tuottaa Retro Hockey Managerin selostusta. Osallistuminen on vapaaehtoista. Näytönohjaimen käyttö voi kasvattaa sähkölaskua, lämmittää konetta ja hidastaa muita sovelluksia. Käytä omaa konettasi tai pyydä koneen omistajalta lupa.
 
-Vahvista suostumus joka ajokerralla. Oletusarvoisesti työ alkaa verkkovirralla, kun hiirtä ja näppäimistöä ei ole käytetty viiteen minuuttiin. Peliohjain ja videoiden katselu eivät välttämättä katkaise tätä aikaa. Valitse tarvittaessa Tauko. Malli voi jäädä näytönohjaimen muistiin tauolla. Lopeta päättää ajon ja hylkää lähettämättömän tuloksen. Jo alkanut lähetys voi valmistua. Ohjelma ei asenna käynnistyspalvelua.
+### Kirjautuminen ja laiteavain
 
-Palvelin vastaanottaa laiteavaimen, tehtävän ja varauksen tunnisteet sekä äänen. Palvelin voi nähdä IP-osoitteesi. Ylläpitäjä voi tarkistaa otot ja valita niitä kaupalliseen peliin. Sulkeminen ei poista aiemmin lähetettyjä ottoja. Sulje kadonnut avain heti pelin /voice-contributor-sivulta. Ylläpitäjä näkee osallistujatunnisteen, otot sekä tarkistustulokset. Palvelin vertaa puhetta tehtävän tekstiin ja äänen sointia synteettiseen vertailunäytteeseen.
+Sovellus tallentaa vaihtuvan uusimisavaimen käyttöjärjestelmän avainnippuun (Windows Credential Manager, macOS Keychain tai Linux Secret Service). Tarvitset uuden vahvistuksen 90 päivän käyttötauon jälkeen. Valitse **Lopeta** ja sitten **Kirjaudu ulos**, jos haluat poistaa kirjautumisen. Uloskirjautuminen tarvitsee verkkoyhteyden.
 
-## Laskurit ja ilmaisinalue
+Laskenta alkaa heti, myös akulla. Voit rajata sen verkkovirtaan tai tuetulla työpöydällä viiden minuutin käyttämättömyyteen. Tauko vaikuttaa viimeistään nykyisen oton jälkeen.
 
-**Luotu yhteensä** laskee onnistuneesti muodostetut jonon äänitteet myös lähetyksen epäonnistuessa. **Tällä ajolla** alkaa nollasta aina kun painat Käynnistä. **Lähetetty yhteensä** kasvaa palvelimen kuitatessa oton tarkistusjonoon. Paikallinen näytönohjaintesti ei vaikuta laskureihin. Kokonaismäärät säilyvät käyttäjäkohtaisesti tiedostossa `%LOCALAPPDATA%\RHM-Aanitalkoot\counts.sqlite`. Tiedosto ei sisällä laiteavaimia, tekstejä tai ääniä.
+Kun valitset **Vain kun kone on ollut käyttämättä 5 minuuttia**, myös **Vapauta GPU-muisti tauon aikana** tulee valituksi. Voit muuttaa jälkimmäistä valintaa erikseen ennen käynnistystä. Sovellus poistaa puhemallin GPU-muistista ja tyhjentää PyTorchin vapaan välimuistin tauolla. Ajuri voi edelleen varata hieman muistia. Malli ladataan uudelleen paikalliselta levyltä vasta seuraavaa tehtävää varten. Tämä voi hidastaa ensimmäistä ottoa tauon jälkeen. Lyhyet GPU-tehorajan säätötauot eivät pura mallia.
+
+Lopeta hylkää lähettämättömän tuloksen. Jo alkanut lähetys voi valmistua. Sulkeminen odottaa työn päättymistä, jotta väliaikainen ääninäyte voidaan poistaa. Älä jaa näytettä. Automaattista käynnistystä ei asenneta.
+
+Paikallinen GPU-testi on vapaaehtoinen ja erillinen. Se käyttää omaa luvallista synteettistä WAV-näytettä ja tuottaa kaksi koeääntä paikalliseen koe-kansioon. Windowsissa valitse **Testaa näytönohjain**, Macilla **Testaa.command** tai Linuxissa `sh aanitalkoot.sh test`.
+
+Palvelin vastaanottaa laiteavaimen, tehtävän ja varauksen tunnisteet sekä äänen. Palvelin voi nähdä IP-osoitteesi. Ylläpitäjä voi tarkistaa otot ja valita niitä kaupalliseen peliin. Sulkeminen ei poista aiemmin lähetettyjä ottoja. Sulje kadonnut avain heti pelin /voice-contributor-sivulta. Ylläpitäjä näkee osallistujatunnisteen, otot sekä tarkistustulokset. Tekninen tarkistus ei varmista sanoja tai puhujaa.
+
+## Laskurit ja Windowsin ilmaisinalue
+
+**Luotu yhteensä** laskee onnistuneesti muodostetut jonon äänitteet myös lähetyksen epäonnistuessa. **Tällä ajolla** alkaa nollasta jokaisen ajon alussa. **Lähetetty yhteensä** kasvaa palvelimen kuitatessa oton vastaanotetuksi. Paikallinen näytönohjaintesti ei vaikuta laskureihin. Kokonaismäärät säilyvät Windowsissa käyttäjäkohtaisesti tiedostossa `%LOCALAPPDATA%\RHM-Aanitalkoot\counts.sqlite`. Tiedosto ei sisällä laiteavaimia, tekstejä tai ääniä.
 
 **Piilota ilmaisinalueelle** jättää ajon käyntiin. Napsauta aaltokuvaketta avataksesi ikkunan tai käytä oikean painikkeen valikkoa taukoon, jatkamiseen tai sulkemiseen. Kuvake voi löytyä Windowsin piilotettujen kuvakkeiden nuolen alta. Ikkunan rastista sovellus sulkeutuu kokonaan.
 
 ## Asentajan rakentaminen
 
+Kaikki paketit syntyvät Macilla tai Linuxissa komennolla `sh package.sh`, kun käytössä ovat Python 3.11 tai uudempi, zip, tar, shasum sekä seuraavat Windowsin rakennustyökalut.
+
 Käytä NSIS 3.13:a ja sijoita [Pythonin virallinen x64-asentaja](https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe) polkuun `build/python.exe`. Tarkista ennen käännöstä SHA-256 `67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb`. Suorita tästä hakemistosta `python build.py`. Tuloksena on `build/Aanitalkoot-Setup.exe`. Tarkista Windowsissa asennus, koeajo, piilotus, palautus ja poisto ennen jakelua.
 
 ## Rajapinta ja rajaukset
 
-Windows-sovellus lähettää HTTPS POST -pyynnöt polkuun `/api/voice-contributor`. Avainta käytetään vain Authorization-otsikossa. Työpyyntö `{"action":"claim"}` palauttaa yhden tehtävän tai tyhjän vastauksen `{"task":null}`. Vastaus sisältää tekstiä ja synteesiasetuksia. Asiakas ei suorita palvelimen antamaa ohjelmakoodia. Varauksen kesto on kymmenen minuuttia. Palautuksessa ovat kentät `action` (submit), `id`, `lease` ja `pcm` (base64, mono 24 kHz, s16le, 0,2–20 s). Palvelimen kuittaus kertoo vastaanotosta. Julkaisu edellyttää erillistä tarkistusta. Virhe 401 edellyttää avaimen tarkistusta, 409 hylättyä ottoa ei lähetetä uudelleen, 429 tarkoittaa pyyntörajoitusta.
+Sovellus lähettää HTTPS POST -pyynnöt polkuun `/api/voice-contributor`. Avainta käytetään vain Authorization-otsikossa. Työpyyntö `{"action":"claim"}` palauttaa yhden tehtävän tai tyhjän vastauksen `{"task":null}`. Vastaus sisältää tekstiä ja synteesiasetuksia. Asiakas ei suorita palvelimen antamaa ohjelmakoodia. Varauksen kesto on kymmenen minuuttia. Palautuksessa ovat kentät `action` (submit), `id`, `lease` ja `pcm` (base64, mono 24 kHz, s16le, 0,2–20 s). Palvelimen kuittaus kertoo vastaanotosta. Stagingin palvelin siirtää teknisesti kelvolliset otot automaattisesti yhteiseen R2-äänikirjastoon ilman kuuntelua. R2-avaimet pysyvät palvelimella. Pelin äänipaketit julkaistaan erikseen. Virhe 401 edellyttää avaimen tarkistusta, 409 hylättyä ottoa ei lähetetä uudelleen, 429 tarkoittaa pyyntörajoitusta.
 
 Tämän asiakasohjelman lähdekoodi on MIT-lisensoitu. Pelipalvelu, ääninäytteet ja repliikit eivät sisälly lisenssiin. Katso `THIRD_PARTY.md`. Älä liitä laiteavaimia, yksityisiä äänitteitä tai tehtäviä julkisiin virheraportteihin.
+
+
+### Pysyvän kirjautumisen rajapintasopimus
+
+Sama POST-osoite ja Bearer-otsikko. Vastauksille `Cache-Control: no-store`. Avaimia ei kirjata lokeihin. Pysyvä kirjautuminen on rajattu osoitteisiin `https://staging.retrohockeymanager.net` ja `https://retrohockeymanager.net`.
+
+- Selain saa RHM-istunnon perusteella kertakäyttöisen 60 sekunnin tunnisteen ja välittää sen sovellukselle paikallisesti. Sovellus kuuntelee satunnaisessa portissa enintään kymmenen minuuttia ja vaihtaa tunnisteen avaimiin `pair`-pyynnöllä.
+- Sovellus tarkistaa talkoiden tilan ennen kirjautumista tyhjällä saatavuuspyynnöllä. Kirjautumisen jälkeen `status` palauttaa tilan, käyttäjänimen, tehtävien määrän ja puuttuvien ottojen määrän. HTTP 423 keskeyttää työn tilapäisesti ja 410 päättää sen.
+- `reference` palauttaa yhdistetyn laitteen voimassa olevalla käyttöavaimella kentät `wav` (base64) ja `sha256`. Näyte on enintään 4 MiB ja 30 sekuntia, 16-bittinen PCM WAV, 16–48 kHz, yksi tai kaksi kanavaa.
+- `refresh` hyväksyy vain nykyisen uusimisavaimen ja vaihtaa sen atomisesti. Molempien toimintojen onnistunut vastaus on HTTP 200 ja JSON-objekti, jonka kentät ovat `access`, `refresh` (eri 64 merkin heksa-avaimet) sekä satunnainen yhteystunniste `device` ja `expiresIn` (28800 sekuntia). Palvelin tallentaa avaimista vain tiivisteet. Uusimisavain vanhenee 90 vuorokauden kuluttua myöntämisestä. Uusi avain aloittaa uuden jakson.
+- Sovellus uusii avaimen ajon alussa sekä ennen seuraavaa työpyyntöä, kun voimassaoloa on jäljellä enintään 15 minuuttia. Tilakyselyt jatkuvat myös tauolla. Jos yhteys katkeaa juuri avaimen vaihtuessa, uusi paritus voi olla tarpeen.
+- `logout` käyttää uusimisavainta, sulkee laitteen kaikki avaimet ja palauttaa HTTP 200 sekä `{"revoked":true}`. Myös ylläpitäjän peruutuksen on estettävä kaikki seuraavat työpyynnöt ja uusimiset. Tarkista jokaisella pyynnöllä laite, toiminnon oikeus ja voimassaolo. Käyttöavain oikeuttaa vain laitteen omiin äänitehtäviin.
+- HTTP 401 tarkoittaa virheellistä tai vanhentunutta avainta. Työpyyntö uusitaan silloin enintään kerran uuden avaimen kanssa. Uusimisen 401 poistaa tallennetun tunnisteen. Hylkää tunnistus ennen työpyynnön käsittelyä. HTTP 403 ei käynnistä uusintaa.

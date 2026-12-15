@@ -1,0 +1,58 @@
+# Äänitalkoot kehittäjälle ja katselmoijalle
+
+Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoikeuksista ja R2-tallennuksesta. Asiakas käyttää kokeiluversiossa stagingia. Pidä oikeat avaimet, ääninäytteet ja ladatut mallit repon ulkopuolella.
+
+## Seuraa yhden oton matkaa
+
+1. [Contributor.start](contributor.pyw) lukee käyttöliittymän valinnat ja käynnistää työsäikeen. Se välittää valinnoista kopiot, koska Tk-muuttujat kuuluvat käyttöliittymäsäikeelle.
+2. [worker.authorize](worker.py) jatkaa tallennettua kirjautumista tai avaa [selaimen paluuyhteyden](browser_login.py). [Device.renew](device.py) vaihtaa kertatunnisteen tai uusimisavaimen uuteen avainpariin. Vain uusimisavain ja palvelimen osoite tallennetaan käyttöjärjestelmän tunnistetietovarastoon.
+3. [worker.run](worker.py) luo väliaikaisen kansion. Samassa tiedostossa oleva `_QueueSession` tarkistaa talkoiden tilan, paikalliset rajat ja ääninäytteen. Se päättää myös, milloin virheen jälkeen voi yrittää uudelleen.
+4. [session.work](session.py) varaa kerrallaan yhden tehtävän. [validate_job](client.py) tarkistaa palvelimelta saadut kentät ennen mallin latausta. Tarkista erityisesti, että tehtävä ei voi määrätä tiedostopolkuja, ajettavaa koodia tai lähetyskohdetta.
+5. [synthesis.load](synthesis.py) palauttaa funktion, joka tuottaa yhden oton. Saman ajon otot käyttävät mallia ja näytteestä laskettuja piirteitä uudelleen. [Controls.wrap](resources_local.py) mittaa laskenta-ajan ja laskee seuraavan sallitun aloitushetken.
+6. [encode_pcm](client.py) muuntaa näytteet 24 kHz:n monoääneksi. [Jobs.submit](worker.py) lähettää tehtävän tunnisteen, varauksen ja äänidatan. Palvelimen kuittaus kertoo vastaanotosta. Pelipaketin julkaisu tapahtuu erikseen.
+
+## Säikeet ja tapahtumat
+
+[Contributor.poll](contributor.pyw) lukee tapahtumajonoa Tk-säikeessä. Taustasäikeet eivät päivitä ikkunoita suoraan. [Tray](tray.py) välittää Windowsin ilmaisinalueen komennot samaan jonoon.
+
+| Tapahtuma | Merkitys |
+| --- | --- |
+| `created` | Ääni on muodostettu ja muunnettu PCM-muotoon. |
+| `sent` | Palvelin kuittasi lähetyksen. Keskeytys tai virhe voi jättää [laskurit](totals.py) eri lukemiin. |
+| `("progress", data)` | Julkinen tila tai kirjautuneen käyttäjän jonotiedot. Julkisesta vastauksesta puuttuvat määrät. |
+| `("sample", data)` | Paikallinen mittaus [Dashboardille](dashboard.py). Mittaus ei kuulu rajapintapyyntöön. |
+| `ended` | Palvelin päätti talkoot. Ikkuna siirtyy lopetusnäkymään. |
+| `None` | Työsäie tai uloskirjautuminen päättyi. Ikkuna voi palauttaa painikkeet tai sulkeutua. |
+
+Kun muutat taukoa tai sulkemista, tarkista myös tapahtumien järjestys. Käyttäjä voi painaa Lopeta kesken mallin latauksen tai synteesin. Jo alkanut lähetys voi valmistua. Työjonon varaus voi vanhentua tauolla, joten HTTP 409:n jälkeen sovellus hakee tehtävän uudelleen.
+
+## Paikallinen tarkistus
+
+Käytä Pythonia 3.11 tai 3.12 ja Tkinteriä. Testit käyttävät paikallista paluuporttia ja korvaavat puhemallin sekä palvelimen testiversioilla. Tarvitset testejä varten vain pienen Python-ympäristön. Käytä erillistä hakemistoa, jotta et muuta asennetun sovelluksen riippuvuuksia.
+
+```sh
+python3.11 -m venv .venv-review
+. .venv-review/bin/activate
+python -m pip install certifi ruff==0.17.7
+python -m unittest discover -v
+ruff check .
+ruff format --check .
+```
+
+Windowsissa luo ympäristö komennolla `py -3.12 -m venv .venv-review` ja aktivoi se PowerShellissä komennolla `.\.venv-review\Scripts\Activate.ps1`. Jatka pip-komennosta.
+
+| Muutos | Tarkista ainakin |
+| --- | --- |
+| Syötteen validointi, tauko, laskurit | [test_client.py](test_client.py) |
+| Kirjautuminen, tunnisteiden uusiminen ja uudelleenyritykset | [test_device.py](test_device.py) ja [test_resources.py](test_resources.py) |
+| Laitevalinta, ääninäytteen uudelleenkäyttö ja käyttöjärjestelmä | [test_desktop.py](test_desktop.py) |
+| Levyrajat, historia ja tiedonsiirron rajaus | [test_resources.py](test_resources.py) |
+| Poisto, tiedostolinkit ja käyttäjän omat tiedostot | [test_uninstall.py](test_uninstall.py) |
+
+## Muutoksen katselmointi
+
+- Kirjoita koodin dokumentaatio englanniksi. Kerro parametrien merkitys, yksiköt, palautusarvo ja olennaiset virhetilanteet. Selitä kommenteissa erityisesti syyt, joita toteutuksesta ei näe.
+- Tarkista, mitä voi päätyä verkkoon, lokiin ja levylle. Älä liitä oikeita kirjautumisavaimia, näytteitä tai käyttäjän tietokantoja virheraporttiin.
+- Pidä paikalliset mittarit erillään verkkopyynnöistä. Jos muutat tallennettavia tietoja, päivitä myös [tietosuojaseloste](TIETOSUOJA.md) ja [poisto](uninstall.py).
+- Kun lisäät ajonaikaisen tiedoston, tarkista [Unix-paketointi](package.sh), [Windows-asentaja](setup.nsi) ja poisto. Lähdekoodipakettiin kuuluvat myös testit ja työkalujen asetukset.
+- Tarkista lähdetiedostojen erot ennen pakettien rakentamista. Kokeile asennusta, GPU-ajoa ja poistoa kohdelaitteella erillisellä testikäyttäjällä. Katso [rakennusohje](README.md#asentajan-rakentaminen).

@@ -1,46 +1,402 @@
 """Authenticated native transport. Never follow a redirect with device credentials."""
+
 import base64
+import hashlib
+import io
 import json
-from urllib.error import HTTPError
-from urllib.request import build_opener, HTTPRedirectHandler, Request
-from session import work
+import ssl
+import tempfile
+import time
+import wave
+import webbrowser
+from functools import lru_cache
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+
+import certifi
+
+from browser_login import login
+from resources_local import transferred
+from session import GenerationError, work
 
 
 class NoRedirect(HTTPRedirectHandler):
+    """Keep bearer credentials on the original endpoint."""
+
     def redirect_request(self, *args):
+        """Decline all redirects, regardless of the destination."""
         return None
 
 
-class Connection:
-    def __init__(self, url, token):
-        self.url = url
-        self.opener = build_opener(NoRedirect())
-        self.headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
-
-    def post(self, **body):
-        req = Request(self.url, data=json.dumps(body).encode(), headers=self.headers)
-        try:
-            with self.opener.open(req, timeout=30) as response:
-                raw = response.read(8193)
-                if response.status != 200 or len(raw)>8192:
-                    raise ValueError("Invalid response")
-                return json.loads(raw)
-        except HTTPError as exc:
-            if exc.code in (401,403):
-                raise PermissionError from exc
-            raise
+class Jobs:
+    """Share the claim and submit protocol between authenticated transports."""
 
     def claim(self):
+        """Return one leased task or None when no work is available."""
         return self.post(action="claim")["task"]
 
-    def submit(self, job, pcm):
-        result = self.post(action="submit",id=job["id"],lease=job["lease"],
-                           pcm=base64.b64encode(pcm).decode("ascii"))
-        if result != {"accepted":True}:
+    def submit(self, job: dict, pcm: bytes) -> None:
+        """Upload signed 16-bit PCM bytes for the job's current lease.
+
+        Only the job ID, lease and encoded audio leave the client with this request.
+        A successful response acknowledges receipt, not publication.
+        """
+        result = self.post(
+            action="submit",
+            id=job["id"],
+            lease=job["lease"],
+            pcm=base64.b64encode(pcm).decode("ascii"),
+        )
+        if result != {"accepted": True}:
             raise ValueError("Unexpected submission response")
 
 
-def run(url, token, reference, ready, stop, report):
-    from synthesis import load
-    connection = Connection(url, token)
-    work(ready, stop, report, connection.claim, connection.submit, lambda:load(reference,report))
+class Ended(Exception):
+    """Signal that the coordinator has permanently ended this campaign."""
+
+    pass
+
+
+@lru_cache(maxsize=1)
+def secure_context():
+    """Reuse a verifying TLS context with both platform and bundled CA roots."""
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
+class Connection(Jobs):
+    """Send bounded JSON requests to one endpoint using a single bearer key."""
+
+    def __init__(self, url, token):
+        """Bind url and token to this transport. Never log the request headers."""
+        self.url = url
+        self.opener = build_opener(NoRedirect(), HTTPSHandler(context=secure_context()))
+        self.opener.addheaders = [("User-Agent", "RHM-Aanitalkoot/1.0")]
+        self.headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
+
+    def post(self, **body):
+        """Send keyword fields as JSON and return the decoded response.
+
+        Raises:
+            Ended: The coordinator returned HTTP 410.
+            PermissionError: The API rejected the credential with 401 or 403.
+            SetupError: An intermediary rejected the request outside the API.
+            HTTPError: Another HTTP failure requires handling by the caller.
+        """
+        req = Request(self.url, data=json.dumps(body).encode(), headers=self.headers)
+        transferred(len(req.data))
+        try:
+            with self.opener.open(req, timeout=30) as response:
+                limit = 5600000 if body.get("action") == "reference" else 8192
+                raw = response.read(limit + 1)
+                transferred(len(raw))
+                if response.status != 200 or len(raw) > limit:
+                    raise ValueError("Invalid response")
+                return json.loads(raw)
+        except HTTPError as exc:
+            if exc.code == 410:
+                raise Ended from exc
+            if exc.code in (401, 403) and exc.headers.get_content_type() != "application/json":
+                raise SetupError(availability_error(exc)) from exc
+            if exc.code in (401, 403):
+                raise PermissionError(exc.code) from exc
+            raise
+
+
+class Stopped(Exception):
+    """Signal local cancellation while connecting to the coordinator."""
+
+    pass
+
+
+class SetupError(Exception):
+    """Carry a message suitable for display when user action is required."""
+
+    pass
+
+
+def authorize(url, vault, stop, report, browser=webbrowser.open, connect=Connection):
+    """Resume a saved login or ask the user to pair in a browser.
+
+    Args:
+        url: Allowed API endpoint for this installation.
+        vault: OS credential store shared with the resulting Device.
+        stop: Event that cancels a pending login.
+        report: Send user-facing status messages to the UI queue.
+        browser: Open the login page in the user's default browser.
+        connect: Construct a transport from an endpoint and credential.
+
+    Returns:
+        An authenticated Device. A saved key for another origin is rejected.
+    """
+    from device import Device, origin
+
+    server = origin(url)
+    saved = vault.read()
+    if saved:
+        if saved[0] != url:
+            raise SetupError("Tallennettu kirjautuminen kuuluu toiselle palvelimelle.")
+        device = Device(url, "", vault, connect)
+        try:
+            device.renew()
+            return device
+        except PermissionError as exc:
+            if exc.args != (401,):
+                raise
+    report("Kirjaudu RHM-tilillesi selaimessa.")
+    device = Device(url, "", vault, connect)
+
+    def exchange(ticket):
+        """Redeem the callback ticket before reporting browser success."""
+        device.code = ticket
+        device.renew()
+
+    if login(server, browser, stop, exchange):
+        return device
+    if stop.is_set():
+        raise Stopped
+    raise SetupError("Kirjautuminen ei valmistunut. Tarkista oletusselain ja käynnistä uudelleen.")
+
+
+def reference_audio(packet: dict) -> bytes:
+    """Verify the packet's digest, size and PCM format and return WAV bytes."""
+    raw = base64.b64decode(packet["wav"], validate=True)
+    if not 44 <= len(raw) <= 4 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != packet["sha256"]:
+        raise ValueError("Invalid reference digest")
+    with wave.open(io.BytesIO(raw), "rb") as wav:
+        frames = wav.getnframes()
+        width = wav.getsampwidth() * wav.getnchannels()
+        if (
+            wav.getnchannels() not in (1, 2)
+            or wav.getsampwidth() != 2
+            or not 16000 <= wav.getframerate() <= 48000
+            or not 0 < frames <= 30 * wav.getframerate()
+            or len(wav.readframes(frames)) != frames * width
+        ):
+            raise ValueError("Invalid reference audio")
+    return raw
+
+
+def availability_error(error):
+    """Translate a status request failure into a message without request details."""
+    if isinstance(error, HTTPError):
+        if error.code == 401 and error.headers.get_content_type() == "application/json":
+            return "Palvelin ei hyväksy tilakyselyä (401). Tarkista palvelinversio."
+        if error.code in (401, 403):
+            return f"Yhteys estettiin ennen kirjautumista (HTTP {error.code})."
+        return f"Palvelimen tilakysely epäonnistui (HTTP {error.code})."
+    if isinstance(getattr(error, "reason", error), ssl.SSLCertVerificationError):
+        return "Palvelimen TLS-varmennetta ei voitu vahvistaa."
+    if isinstance(error, (URLError, TimeoutError, ConnectionError)):
+        return "Palvelimeen ei saada yhteyttä. Yritetään uudelleen."
+    return "Palvelimen tilavastaus ei kelpaa. Tarkista sovellusversio."
+
+
+def campaign(url: str) -> dict:
+    """Read the public campaign mode for url without sending a device key."""
+    from device import origin
+
+    origin(url)
+    conn = Connection(url, "0" * 64)
+    req = Request(url, headers={**conn.headers, "X-Voice-Availability": "1"}, method="POST")
+    try:
+        with conn.opener.open(req, timeout=10) as response:
+            data = json.loads(response.read(256))
+            if not isinstance(data, dict) or data.get("mode") not in ("running", "paused", "ended"):
+                raise ValueError("Invalid campaign response")
+            return data
+    except HTTPError as exc:
+        if exc.code == 410:
+            return {"mode": "ended"}
+        raise
+
+
+TRANSIENT_HTTP = {429, 500, 502, 503, 504}
+STATUS_INTERVAL = 15
+GENERATION_RETRY = 60
+MAX_BACKOFF = 60
+
+
+def _connect(url, vault, stop, report, auto_retry):
+    """Authenticate using the supplied vault, respecting stop and auto_retry.
+
+    Use a separate delay for login so a failed connection cannot open a tight
+    retry loop before a queue session exists.
+    """
+    while not stop.is_set():
+        try:
+            return authorize(url, vault, stop, report)
+        except (URLError, TimeoutError, ConnectionError) as error:
+            if not auto_retry or (
+                isinstance(error, HTTPError) and error.code not in TRANSIENT_HTTP
+            ):
+                raise
+            report("Yhteys katkesi. Yritetään kirjautumista uudelleen…")
+            stop.wait(15)
+    raise Stopped
+
+
+class _QueueSession:
+    """Coordinate one authenticated run across pauses and recoverable failures."""
+
+    def __init__(
+        self, device, reference, *, ready, stop, report, controls, release_requested, auto_retry
+    ):
+        """Bind an authenticated device and temporary reference path to run's callbacks.
+
+        The backoff and status deadline are in seconds. Neither survives a new run.
+        """
+        self.device = device
+        self.reference = reference
+        self.ready = ready
+        self.stop = stop
+        self.report = report
+        self.controls = controls
+        self.release_requested = release_requested
+        self.auto_retry = auto_retry
+        self.backoff = 5
+        self.next_check = 0
+        self.active = False
+
+    def permitted(self) -> bool:
+        """Refresh campaign state when due, then check local readiness and limits."""
+        if self.controls is None:
+            return self.ready()
+        if time.monotonic() >= self.next_check:
+            status = self.device.post(action="status")
+            self.report(("progress", status))
+            self.active = status["mode"] == "running"
+            self.next_check = time.monotonic() + STATUS_INTERVAL
+        return self.active and self.ready() and self.controls.allow()
+
+    def claim(self):
+        """Reset network backoff after a successful claim, even for an empty queue."""
+        task = self.device.claim()
+        self.backoff = 5
+        return task
+
+    def load_renderer(self):
+        """Build a renderer for this reference and apply optional local limits."""
+        from synthesis import load
+
+        if self.controls is None:
+            return load(self.reference, self.report)
+        return self.controls.wrap(load(self.reference, self.report, self.controls))
+
+    def should_release(self):
+        """Check whether the campaign or the user's pause rules require unloading."""
+        return not self.active or self.release_requested()
+
+    def _attempt(self):
+        """Fetch the verified reference once and work until stopped or interrupted."""
+        if not self.reference.exists():
+            audio = reference_audio(self.device.post(action="reference"))
+            self.reference.write_bytes(audio)
+        work(
+            self.permitted,
+            self.stop,
+            self.report,
+            self.claim,
+            self.device.submit,
+            self.load_renderer,
+            monitor=self.controls is not None,
+            release_requested=self.should_release if self.release_requested else None,
+        )
+
+    def _retry_delay(self, error: Exception) -> int:
+        """Return seconds to wait for this error, or propagate a terminal failure.
+
+        HTTP 409 requires a new claim. HTTP 423 invalidates the cached campaign
+        state. Never resend old audio after a lease conflict.
+        """
+        if isinstance(error, GenerationError):
+            if not self.auto_retry:
+                raise SetupError(
+                    f"Generointi keskeytyi ({error}). Käynnistä ajo uudelleen."
+                ) from error
+            self.report(
+                f"Generointi keskeytyi ({error}). Uusi yritys {GENERATION_RETRY} sekunnin kuluttua."
+            )
+            self.next_check = 0
+            return GENERATION_RETRY
+        # A campaign pause is a server instruction, independent of the retry preference.
+        if isinstance(error, HTTPError) and error.code == 423:
+            self.next_check = 0
+            return 2
+        if not self.auto_retry:
+            raise error
+        if isinstance(error, HTTPError):
+            if error.code == 409:
+                self.report("Varaus päättyi. Haetaan seuraava tehtävä.")
+                return 2
+            if error.code not in TRANSIENT_HTTP:
+                raise error
+            if error.code == 429:
+                self.backoff = MAX_BACKOFF
+        delay = self.backoff
+        self.backoff = min(delay * 2, MAX_BACKOFF)
+        self.report(f"Palvelu ei vastaa. Yritetään uudelleen {delay} sekunnin kuluttua.")
+        return delay
+
+    def run(self):
+        """Wait interruptibly between attempts. Leave fatal errors to the UI."""
+        while not self.stop.is_set():
+            try:
+                if not self.permitted():
+                    self.report(
+                        "Tauolla. Odotetaan ajoehtojen täyttymistä."
+                        if self.active
+                        else "Äänitalkoot ovat tauolla."
+                    )
+                    self.stop.wait(1)
+                    continue
+                self._attempt()
+                return
+            except (GenerationError, URLError, TimeoutError, ConnectionError) as error:
+                delay = self._retry_delay(error)
+            # Let the traceback release the renderer before waiting for another attempt.
+            self.stop.wait(delay)
+
+
+def run(url, vault, ready, stop, report, controls=None, release_requested=None, auto_retry=False):
+    """Run one user-approved session on the worker thread.
+
+    Args:
+        url: Fixed coordinator API endpoint.
+        vault: Native credential store for authentication and renewal.
+        ready: Predicate for user pause, idle and power conditions.
+        stop: Event set by Stop or window shutdown.
+        report: Thread-safe callback for messages, counts and progress updates.
+        controls: Optional local resource policy and storage directory.
+        release_requested: Optional predicate for dropping GPU state on pause.
+        auto_retry: Retry transient failures while this session remains open.
+
+    The temporary reference belongs to this run. An ended campaign clears the
+    saved login. Normal cancellation retains it for the next explicit start.
+    """
+    try:
+        device = _connect(url, vault, stop, report, auto_retry)
+        if stop.is_set():
+            return
+        report("Haetaan Kalervon ääninäytettä…")
+        parent = controls.directory if controls is not None else None
+        with tempfile.TemporaryDirectory(prefix="aanitalkoot-", dir=parent) as directory:
+            session = _QueueSession(
+                device,
+                Path(directory) / "voice.wav",
+                ready=ready,
+                stop=stop,
+                report=report,
+                controls=controls,
+                release_requested=release_requested,
+                auto_retry=auto_retry,
+            )
+            session.run()
+    except Ended:
+        report("ended")
+        if vault.read():
+            vault.clear()
+    except Stopped:
+        return

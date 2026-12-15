@@ -1,0 +1,40 @@
+ÄÄNITALKOOT • TIETOSUOJASELOSTE
+15.12.2026 • Työpöytäsovellus ja RHM:n äänitysjono
+
+Mihin osallistun?
+
+Osallistuminen on vapaaehtoista. Annat oman koneesi laskenta-aikaa, sähköä, levytilaa ja verkkoyhteyttä Retro Hockey Managerin kaupallisen peliselostuksen tuottamiseen. Sovellus käyttää synteettistä Kalervon ääninäytettä ja palvelimen valitsemia tekstejä. Se ei käytä mikrofoniasi. Voit keskeyttää työn tai lopettaa osallistumisen milloin tahansa.
+
+Mikä jää omalle koneelleni?
+
+Äänitalkoot ei lähetä RHM-palvelimelle mitään tietoja tietokoneesi resursseista. Edes näytönohjaimen nimeä, mallia tai valmistajaa ei lähetetä. Sama koskee suorittimen ja muistien tietoja, käyttöasteita, lämpötiloja, energiankulutusta, levytilaa, levyliikennettä, verkkoliikennemittareita, resurssiprofiileja, rajoja, virtalähdettä, käyttämättömyyttä ja mittaushistoriaa. Hallinnassa ei ole näitä tietoja. Sovellus ei lähetä konenimeä, laitteiston sarjanumeroa tai oman koneen tiedostopolkuja. Työn nopeudesta voi päätellä suorituskykyä epäsuorasti.
+
+Paikalliset tiedot
+
+Sovellus mittaa resursseja ikkunan ollessa auki, myös pienennettynä ja tauolla. GPU:n käyttöaste, lämpö ja teho voivat sisältää muiden ohjelmien kuormaa. Laitteesta riippuen osa mittauksista puuttuu. CPU ja RAM koskevat sovelluksen prosessia. Verkkoliikennemittari laskee työpyyntöjen ja vastausten sisältötavuja. Historiaan ei tallenneta käyttäjätunnusta, tehtävätekstejä, kirjautumisavaimia tai ääniä.
+
+Mittaukset säilyvät resources.sqlite-tiedostossa. Yli 30 vrk vanhat rivit poistetaan seuraavan käynnistyksen tai tallennuksen yhteydessä. Historia-välilehdellä voit poistaa mittaukset heti. Asetukset (limits.json) ja laskurit (counts.sqlite) jäävät talteen, kunnes poistat ne. Tiedostot ovat käyttöjärjestelmän käyttäjäkohtaisia. Saman käyttöjärjestelmätilin käyttäjät voivat nähdä ne myös RHM-tilin vaihtuessa. Käyttäjätilisi varmuuskopiointi voi tehdä niistä kopioita.
+
+Windows   %LOCALAPPDATA%\RHM-Aanitalkoot
+macOS   ~/Library/Application Support/RHM-Aanitalkoot
+Linux   $XDG_DATA_HOME/RHM-Aanitalkoot tai ~/.local/share/RHM-Aanitalkoot
+
+Kalervon näyte kirjoitetaan käyttäjäkohtaisen datahakemiston väliaikaiseen alikansioon ja poistetaan normaalin ajon päättyessä. Kaatuminen voi jättää siitä kopion. Älä jaa näytettä. Malli ja ohjelmaympäristö säilyvät asennuskansiossa. Erillisen laitetestin äänet säilyvät paikallisesti, kunnes poistat ne.
+
+Mitä palvelin saa?
+
+Kokeilu käyttää osoitetta staging.retrohockeymanager.net. Kun avaat sovelluksen, se tarkistaa talkoiden tilan myös ennen kirjautumista. RHM-kirjautuminen tapahtuu selaimessa. Salasana annetaan pelille. Selain palauttaa lyhytikäisen kertatunnisteen samalla koneella olevaan sovellukseen osoitteen 127.0.0.1 kautta. Sovellus vaihtaa tunnisteen HTTPS-yhteydellä käyttö- ja uusimisavaimiin. Käyttöavain kestää enintään 8 tuntia. Vaihtuva uusimisavain tallennetaan käyttöjärjestelmän avainsäilöön ja vanhenee 90 vuorokauden käyttötauon jälkeen. Palvelin säilyttää avainten tiivisteet. Älä jaa kirjautumislinkkejä.
+
+RHM yhdistää pelitilin tunnisteen, käyttäjänimen ja kirjautumisversion palvelimen luomaan satunnaiseen yhteystunnisteeseen. Se ei ole koneen laitetunnus. Uusi kirjautuminen voi luoda samalle tietokoneelle uuden yhteyden. Palvelin käsittelee yhteyden luonti-, voimassaolo-, viimeisimmän tilakyselyn ja peruutustietoja osallistumisen ja oikeuksien hallintaan. Tilakyselyitä tehdään myös tauolla. Pelkkää asennusta ei ilmoiteta RHM:lle.
+
+Työpöytäsovellus lähettää toiminnon, tarvittavan tunnisteen tai avaimen ja ottoa palautettaessa tehtävän ja varauksen tunnisteet sekä tuotetun puheäänen. Palvelin liittää tehtävät, aikaleimat, tarkistustulokset, päätökset ja määrät osallistujaan. Se voi verrata puhetta tekstiin ja näytteeseen. Ylläpito näkee osallistujat, yhteydet, aktiivisuuden ja tulokset, kuuntelee ottoja ja voi hyväksyä, hylätä tai eristää niitä ja estää osallistumisen. Muut osallistujat saavat jonon yhteismäärät. Teknisesti hyväksytyt otot tallennetaan automaattisesti yhteiseen R2-äänikirjastoon ilman ennakkokuuntelua. Myös lisävariaatioita voidaan säilyttää. Pelin äänipaketit julkaistaan erikseen.
+
+Palvelin ja yhteyden välittäjät näkevät verkkopyyntöihin liittyviä tietoja, kuten IP-osoitteen, ajankohdan ja asiakasohjelman HTTP-otsakkeita. Selain käyttää RHM:n tavanomaista kirjautumista, evästeitä ja sivuston tietosuojakäytäntöjä. Ohjelmiston, ajuripakettien ja mallin lataukset ovat erillisiä verkkoyhteyksiä esimerkiksi Pythonin, PyPI:n, PyTorchin, AMD:n ja Hugging Facen palveluihin. Latauspalvelu voi päätellä pyydetystä paketista käyttöjärjestelmän tai kiihdytinalustan.
+
+Poisto-ohjelma poistaa sovelluksen oman mallin ja Python-ympäristön, koeotot, väliaikaisen näytteen, asetukset, historian, laskurit sekä avainnipun paikallisen kirjautumisavaimen. Saman käyttöjärjestelmäkäyttäjän asennukset jakavat avaimen ja käyttäjäkansion. Omat lähdeäänet, järjestelmän yhteiset välimuistit ja varmuuskopiot voivat säilyä. Poisto ei tarkoita levyn turvallista ylikirjoitusta.
+
+Lopettaminen ja tietopyynnöt
+
+Lopeta pysäyttää työn. Jo alkanut lähetys voi valmistua. Kirjaudu ulos sulkee yhteyden ja poistaa paikallisen uusimisavaimen. Kadonneen avaimen voi peruuttaa pelin /voice-contributor-sivulla. Kirjautumisen päättäminen tai ohjelman poisto ei poista palvelimelle toimitettuja ääniä tai tapahtumatietoja. Jonotietokannassa ei ole yleistä automaattista poistomääräaikaa. Hyväksyttyjä ottoja voidaan käyttää myös myöhemmin. Jo jaettuja pelipaketteja ei voida poistaa käyttäjien koneilta.
+
+Ota yhteyttä Retro Hockey Managerin ylläpitoon osoitteessa privacy@retrohockeymanager.net, jos haluat tarkastaa, korjata tai poistaa tietojasi. Älä lähetä salasanoja tai avaimia. Pelin yleinen tietosuojaseloste on osoitteessa https://retrohockeymanager.net/privacy.

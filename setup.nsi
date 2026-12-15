@@ -25,7 +25,7 @@ Page custom ChooseGPU SaveGPU
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenClient
 !define MUI_FINISHPAGE_RUN_TEXT "Avaa Äänitalkoot"
 !insertmacro MUI_PAGE_FINISH
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "Poistetaanko Äänitalkoot, sen puhemalli ja ohjelman oma Python-ympäristö? Windowsin Python, ääninäytteet, koeotot ja laskurit säilyvät."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Poistetaanko Äänitalkoot, sen malli, koeäänet, asetukset, historia ja paikallinen kirjautuminen? Windowsin Python ja oma WAV säilyvät."
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Finnish"
@@ -34,6 +34,7 @@ Function OpenClient
   Exec '"$INSTDIR\.venv\Scripts\pythonw.exe" "$INSTDIR\contributor.pyw"'
 FunctionEnd
 
+; Both installation and removal must wait until the worker releases its model.
 !macro CheckRunning
   check_running:
   System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\RHM-Aanitalkoot-Active") p.r0'
@@ -45,6 +46,8 @@ FunctionEnd
 !macroend
 
 Function un.onInit
+  IfSilent 0 +2
+    Abort
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\RHM-Aanitalkoot"
   !insertmacro CheckRunning
 FunctionEnd
@@ -122,13 +125,20 @@ Section "Äänitalkoot"
   File "session.py"
   File "synthesis.py"
   File "install.py"
+  File "uninstall.py"
   File "check_gpu.py"
   File "Test.cmd"
+  File "desktop.py"
+  File "device.py"
   File "worker.py"
   File "windows.py"
   File "tray.py"
   File "totals.py"
   File "voice.ico"
+  File "TIETOSUOJA.md"
+  File "browser_login.py"
+  File "dashboard.py"
+  File "resources_local.py"
   File "README.md"
   File "LICENSE"
   File "THIRD_PARTY.md"
@@ -162,14 +172,23 @@ SectionEnd
 Section "Uninstall"
   SetRegView 64
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\RHM-Aanitalkoot"
-  Delete "$SMPROGRAMS\${APP}\Äänitalkoot.lnk"
-  Delete "$SMPROGRAMS\${APP}\Testaa näytönohjain.lnk"
-  Delete "$SMPROGRAMS\${APP}\Poista Äänitalkoot.lnk"
-  RMDir "$SMPROGRAMS\${APP}"
-  DeleteRegKey HKCU "${UNKEY}"
-  RMDir /r "$INSTDIR\.venv"
-  RMDir /r "$INSTDIR\models"
-  RMDir /r "$INSTDIR\__pycache__"
+  ; Run from the system interpreter because cleanup removes the private venv.
+  ReadRegStr $Python HKCU "${PYKEY}" "ExecutablePath"
+  IfFileExists "$Python" cleanup
+  ReadRegStr $Python HKLM "${PYKEY}" "ExecutablePath"
+  IfFileExists "$Python" cleanup cleanupFailed
+  cleanup:
+  ClearErrors
+  ExecWait '"$Python" -B "$INSTDIR\uninstall.py" --nsis' $0
+  IfErrors cleanupFailed
+  IntCmp $0 0 cleaned
+  cleanupFailed:
+  MessageBox MB_ICONSTOP "Poisto jäi kesken. Sulje sovellus, tarkista Python 3.12 ja käyttöoikeudet ja yritä uudelleen."
+  SetErrorLevel 1
+  Abort
+  ; Only remove the uninstall entry after successful credential and data cleanup.
+  cleaned:
+  ClearErrors
   Delete "$INSTDIR\contributor.pyw"
   Delete "$INSTDIR\client.py"
   Delete "$INSTDIR\session.py"
@@ -177,14 +196,27 @@ Section "Uninstall"
   Delete "$INSTDIR\install.py"
   Delete "$INSTDIR\check_gpu.py"
   Delete "$INSTDIR\Test.cmd"
+  Delete "$INSTDIR\device.py"
   Delete "$INSTDIR\worker.py"
-  Delete "$INSTDIR\windows.py"
   Delete "$INSTDIR\tray.py"
   Delete "$INSTDIR\totals.py"
   Delete "$INSTDIR\voice.ico"
+  Delete "$INSTDIR\TIETOSUOJA.md"
+  Delete "$INSTDIR\browser_login.py"
+  Delete "$INSTDIR\dashboard.py"
+  Delete "$INSTDIR\resources_local.py"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD_PARTY.md"
+  IfErrors cleanupFailed
+  Delete "$INSTDIR\desktop.py"
+  Delete "$INSTDIR\windows.py"
+  Delete "$INSTDIR\uninstall.py"
+  Delete "$SMPROGRAMS\${APP}\Äänitalkoot.lnk"
+  Delete "$SMPROGRAMS\${APP}\Testaa näytönohjain.lnk"
+  Delete "$SMPROGRAMS\${APP}\Poista Äänitalkoot.lnk"
+  RMDir "$SMPROGRAMS\${APP}"
+  DeleteRegKey HKCU "${UNKEY}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

@@ -1,0 +1,291 @@
+import unittest
+from unittest.mock import Mock
+
+from client import endpoint
+from device import SERVERS, Device, Vault, logout
+
+URL = endpoint(SERVERS[0])
+CODE, ACCESS, REFRESH, NEXT, ROTATED = (c * 64 for c in "abcde")
+FIRST = dict(access=ACCESS, refresh=REFRESH, expiresIn=28800)
+SECOND = dict(access=NEXT, refresh=ROTATED, expiresIn=28800)
+
+
+class Memory:
+    item = None
+
+    def save(self, url, key):
+        self.item = url, key
+
+    def clear(self):
+        self.item = None
+
+    def read(self):
+        return self.item
+
+
+class DeviceTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 0
+        self.vault = Memory()
+        self.connect = Mock()
+        self.post = self.connect.return_value.post
+        self.device = Device(URL, CODE, self.vault, self.connect, lambda: self.now)
+
+    def test_return_after_day(self):
+        self.post.side_effect = [FIRST, SECOND, {"task": None}]
+        self.device.renew()
+        self.assertEqual(self.vault.item, (URL, REFRESH))
+        self.now = 86400
+        reopened = Device(URL, "", self.vault, self.connect, lambda: self.now)
+        self.assertIsNone(reopened.claim())
+        self.assertEqual(self.vault.item, (URL, ROTATED))
+        self.assertEqual(
+            [x.args[1] for x in self.connect.call_args_list], [CODE, ACCESS, REFRESH, NEXT]
+        )
+        self.assertEqual(
+            [x.kwargs["action"] for x in self.post.call_args_list], ["pair", "refresh", "claim"]
+        )
+
+    def test_renew_before_submission(self):
+        self.post.side_effect = [FIRST, {"task": None}, SECOND, {"accepted": True}]
+        self.device.renew()
+        self.now = 27899
+        self.device.claim()
+        self.assertEqual(self.vault.item, (URL, REFRESH))
+        self.now += 1
+        self.device.submit(dict(id="1", lease="2"), b"pcm")
+        self.assertEqual(self.vault.item, (URL, ROTATED))
+
+    def test_expired_after_inactivity(self):
+        self.post.side_effect = [FIRST, PermissionError(401)]
+        self.device.renew()
+        self.now = 91 * 86400
+        with self.assertRaises(PermissionError):
+            self.device.claim()
+        self.assertIsNone(self.vault.item)
+
+    def test_network_failure_keeps_secret(self):
+        self.post.side_effect = [FIRST, TimeoutError()]
+        self.device.renew()
+        with self.assertRaises(TimeoutError):
+            self.device.renew()
+        self.assertEqual(self.vault.item, (URL, REFRESH))
+
+    def test_no_retry_loop(self):
+        self.post.side_effect = [FIRST, PermissionError(401), SECOND, PermissionError(401)]
+        with self.assertRaises(PermissionError):
+            self.device.claim()
+        self.assertEqual(self.post.call_count, 4)
+
+    def test_no_cross_server_reuse(self):
+        self.vault.save(URL, REFRESH)
+        with self.assertRaises(PermissionError):
+            Device(endpoint(SERVERS[1]), "", self.vault, self.connect).claim()
+        with self.assertRaises(ValueError):
+            Device(endpoint("https://example.org"), CODE, self.vault, self.connect)
+        self.connect.assert_not_called()
+
+    def test_reject_reused_refresh(self):
+        self.post.side_effect = [FIRST, dict(SECOND, refresh=REFRESH)]
+        self.device.renew()
+        with self.assertRaises(ValueError):
+            self.device.renew()
+        self.assertEqual(self.vault.item, (URL, REFRESH))
+
+    def test_logout(self):
+        self.vault.save(URL, REFRESH)
+        self.post.return_value = {"revoked": True}
+        logout(URL, self.vault, self.connect)
+        self.post.assert_called_once_with(action="logout")
+        self.assertIsNone(self.vault.item)
+
+    def test_credential_bytes(self):
+        vault = Vault.__new__(Vault)
+        vault.api = Mock()
+        vault.save(URL, REFRESH)
+        vault.api.CredRead.return_value = vault.api.CredWrite.call_args.args[0]
+        self.assertEqual(vault.read(), (URL, REFRESH))
+
+
+class AutomaticTests(unittest.TestCase):
+    def test_browser_exchanges_ticket_and_next_start_skips_browser(self):
+        from unittest.mock import patch
+
+        from worker import authorize
+
+        browser, connect, vault = Mock(), Mock(), Memory()
+        connect.return_value.post.side_effect = [FIRST, SECOND]
+
+        def callback(server, browser, stop, exchange):
+            browser(server)
+            exchange("f" * 64)
+            return True
+
+        with patch("worker.login", callback):
+            authorize(URL, vault, Mock(), Mock(), browser, connect)
+        self.assertEqual(connect.call_args_list[0].args[1], "f" * 64)
+        authorize(URL, vault, Mock(wait=Mock(return_value=False)), Mock(), browser, connect)
+        browser.assert_called_once()
+        self.assertEqual(vault.item, (URL, ROTATED))
+
+    def sample(self):
+        import base64
+        import hashlib
+        import io
+        import wave
+
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as file:
+            file.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+            file.writeframes(b"\0" * 48000)
+        data = buf.getvalue()
+        packet = dict(wav=base64.b64encode(data).decode(), sha256=hashlib.sha256(data).hexdigest())
+        return packet, data
+
+    def test_only_bounded_verified_wav_is_used(self):
+        from worker import reference_audio
+
+        packet, data = self.sample()
+        self.assertEqual(reference_audio(packet), data)
+        with self.assertRaises(ValueError):
+            reference_audio(dict(packet, sha256="0" * 64))
+        with self.assertRaises(ValueError):
+            reference_audio(dict(packet, wav="%%%"))
+
+    def test_one_start_recovers_then_processes_queue_and_removes_reference(self):
+        from threading import Event
+        from unittest.mock import patch
+
+        from worker import run
+
+        stop = Event()
+        packet, data = self.sample()
+        job = dict(
+            id="a" * 64,
+            lease="b" * 64,
+            form="pass",
+            text="Korhoselle.",
+            lang="fi",
+            steps=8,
+            style="name",
+            take=1,
+        )
+        device = Mock()
+        device.post.return_value = packet
+        device.claim.side_effect = [ConnectionError(), None, job, dict(job, id="c" * 64)]
+        reports, paths = [], []
+
+        def load(reference, report):
+            self.assertEqual(reference.read_bytes(), data)
+            paths.append(reference)
+            return lambda job: [0.5, -0.5] * 6000
+
+        def report(event):
+            reports.append(event)
+            if reports.count("sent") == 2:
+                stop.set()
+
+        with (
+            patch("worker.authorize", return_value=device),
+            patch("synthesis.load", load),
+            patch.object(stop, "wait", return_value=False),
+        ):
+            run(URL, Memory(), lambda: True, stop, report, auto_retry=True)
+        device.post.assert_called_once_with(action="reference")
+        self.assertEqual(device.submit.call_count, 2)
+        self.assertEqual(len(paths), 1)
+        self.assertFalse(paths[0].exists())
+
+    def test_generation_failure_retries_after_one_minute_only_if_enabled(self):
+        for mode in ("recover", "stop", "disabled", "denied", "invalid"):
+            with self.subTest(mode=mode):
+                self._check_retry(mode)
+
+    def _check_retry(self, mode):
+        from threading import Event
+        from unittest.mock import patch
+
+        from worker import SetupError, run
+
+        stop = Event()
+        device = Mock()
+        device.post.return_value = self.sample()[0]
+        job = dict(
+            id="a" * 64,
+            lease="b" * 64,
+            form="pass",
+            text="Korhoselle.",
+            lang="fi",
+            steps=8,
+            style="name",
+            take=1,
+        )
+        if mode == "invalid":
+            job["steps"] = 0
+        device.claim.return_value = job
+        if mode == "denied":
+            device.claim.side_effect = PermissionError(403)
+        failed = Mock(side_effect=RuntimeError("test"))
+        success = Mock(return_value=[0.5, -0.5] * 6000)
+        device.submit.side_effect = lambda *_: stop.set()
+
+        def wait(seconds):
+            self.assertEqual(seconds, 60)
+            if mode == "stop":
+                stop.set()
+            return stop.is_set()
+
+        with (
+            patch("worker.authorize", return_value=device),
+            patch("synthesis.load", side_effect=[failed, success]),
+            patch.object(stop, "wait", side_effect=wait) as waiting,
+        ):
+
+            def start():
+                run(URL, Memory(), lambda: True, stop, Mock(), auto_retry=mode != "disabled")
+
+            if mode in ("disabled", "denied", "invalid"):
+                with self.assertRaises(
+                    dict(disabled=SetupError, denied=PermissionError, invalid=ValueError)[mode]
+                ):
+                    start()
+                waiting.assert_not_called()
+            else:
+                start()
+                waiting.assert_called_once_with(60)
+            self.assertEqual(device.submit.call_count, int(mode == "recover"))
+            self.assertEqual(device.claim.call_count, 2 if mode == "recover" else 1)
+
+
+class CoordinatorRetryTests(unittest.TestCase):
+    def test_lease_conflict_pause_and_backoff_are_distinct(self):
+        from urllib.error import HTTPError
+
+        from worker import _QueueSession
+
+        session = _QueueSession(
+            Mock(),
+            None,
+            ready=Mock(),
+            stop=Mock(),
+            report=Mock(),
+            controls=None,
+            release_requested=None,
+            auto_retry=True,
+        )
+
+        def failure(code):
+            return HTTPError(URL, code, "", {}, None)
+
+        self.assertEqual(session._retry_delay(ConnectionError()), 5)
+        self.assertEqual(session._retry_delay(ConnectionError()), 10)
+        self.assertEqual(session._retry_delay(failure(409)), 2)
+        self.assertEqual(session._retry_delay(failure(429)), 60)
+        session.claim()
+        self.assertEqual(session._retry_delay(failure(503)), 5)
+        session.auto_retry = False
+        session.next_check = 123
+        self.assertEqual(session._retry_delay(failure(423)), 2)
+        self.assertEqual(session.next_check, 0)
+        with self.assertRaises(HTTPError):
+            session._retry_delay(failure(503))
