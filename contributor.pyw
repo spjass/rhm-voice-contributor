@@ -12,7 +12,7 @@ from threading import Event, Thread
 from tkinter import ttk
 
 from client import can_run, endpoint
-from dashboard import Dashboard, progress
+from dashboard import Dashboard, PhaseTimes, progress
 from desktop import HAS_IDLE, MAC, WINDOWS, data_dir, idle, on_ac, signal_running
 from device import SERVER, KeyringVault, Vault, logout
 from totals import Totals
@@ -316,6 +316,8 @@ class Contributor:
         self.dashboard.session_start = time.monotonic()
         self.dashboard.count = 0
         self.dashboard.parallel = 1
+        self.dashboard.phases = PhaseTimes()
+        self.dashboard.timings.set("")
         self.speed.set("—")
         self.running = True
         self.stop.clear()
@@ -474,6 +476,9 @@ class Contributor:
             self.dashboard.queue.set(data)
         elif kind == "progress":
             self._update_progress(data)
+        elif kind == "timing":
+            self.dashboard.phases.record(*data)
+            self.dashboard.timings.set(self.dashboard.phases.label(time.monotonic()))
         elif kind == "parallel":
             self.dashboard.parallel = data
         elif kind == "sample":

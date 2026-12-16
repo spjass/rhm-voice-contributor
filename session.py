@@ -1,8 +1,10 @@
 """Coordinate legacy single leases or a bounded window with one GPU owner."""
 
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
+from threading import Event
 
 from client import AUTO_MAX, BATCH_SIZES, MAX_WINDOW, encode_pcm, validate_job
 
@@ -228,50 +230,131 @@ def _render_batch(render, jobs, tuning, report):
 
 
 class _Transfers:
-    """Keep at most one upload and one outstanding lease window in memory."""
+    """Own the local lease list on the model thread. Network workers return results only.
 
-    def __init__(self, network, claim, submit, stop, report, local_ready):
-        self.network = network
+    At most one refill and four uploads run concurrently. A refill can return
+    leases whose audio is already queued locally, even after an upload finishes.
+    Exclude those IDs until that particular snapshot has been consumed.
+    """
+
+    def __init__(self, uploads, refills, claim, submit, stop, report, local_ready):
+        self.uploads = uploads
+        self.refills = refills
         self.claim = claim
         self.submit = submit
         self.stop = stop
         self.report = report
         self.local_ready = local_ready
-        self.pending = None
+        self.failed = Event()
+        self.pending = {}
         self.jobs = []
+        self.refill = None
+        self.excluded = set()
+        self.next_refill = 0
+        self.dirty = True
 
-    def _send(self, pairs):
-        for job, audio in pairs:
-            if self.stop.is_set():
-                return None
-            self.submit(job, audio)
-            self.report("sent")
-        if self.stop.is_set() or not self.local_ready():
-            return None
-        return _checked_window(self.claim)
+    def _send(self, job, audio):
+        """Keep each PCM buffer in memory only until its request finishes."""
+        if self.stop.is_set() or self.failed.is_set():
+            return
+        try:
+            with _measure(self.report, "upload"):
+                self.submit(job, audio)
+        except Exception:
+            # Do not drain hundreds of queued requests through a failed session.
+            self.failed.set()
+            raise
+        self.report("sent")
+
+    def _collect(self):
+        """Propagate network errors and discard stale rows from overlapping claims."""
+        for key, future in list(self.pending.items()):
+            if future.done():
+                future.result()
+                del self.pending[key]
+                self.dirty = True
+        if self.refill is not None and self.refill.done():
+            window = self.refill.result()
+            self.jobs = [job for job in window if job["id"] not in self.excluded]
+            self.refill = None
+            self.excluded.clear()
+
+    def _request(self):
+        """Coalesce refills while local work is plentiful. Never send local limits."""
+        self.excluded = set(self.pending)
+        self.refill = self.refills.submit(_checked_window, self.claim)
+        self.next_refill = time.monotonic() + 2
+        self.dirty = False
 
     def sync(self):
-        """Surface upload failures and refresh the window before another send."""
-        if self.pending is not None:
-            self.jobs = self.pending.result()
-            self.pending = None
+        """Drain in-flight work before pausing and fetch fresh leases on resume."""
+        for future in self.pending.values():
+            future.result()
+        if self.refill is not None:
+            self.refill.result()
+        self._collect()
+        self.jobs.clear()
+        self.dirty = True
 
     def next_jobs(self, ready):
-        """Use prefetched leases while the previous batch is still uploading."""
-        if self.pending and (not self.jobs or self.pending.done()):
-            self.sync()
-        elif not self.jobs:
-            self.jobs = _checked_window(self.claim)
-        if self.jobs == [] and ready():
-            _claim_job(lambda: None, self.stop, ready, True, self.report)
-        return self.jobs
+        """Use local work immediately, waiting only when the buffer is empty."""
+        while not self.stop.is_set():
+            self._collect()
+            if (
+                self.refill is None
+                and self.dirty
+                and (not self.jobs or time.monotonic() >= self.next_refill)
+            ):
+                if not ready():
+                    return []
+                self._request()
+            if self.jobs:
+                return self.jobs
+            if self.refill is not None:
+                with _measure(self.report, "wait"):
+                    self.refill.result()
+            elif self.pending:
+                with _measure(self.report, "wait"):
+                    wait(self.pending.values(), return_when=FIRST_COMPLETED)
+            else:
+                if ready():
+                    _claim_job(lambda: None, self.stop, ready, True, self.report)
+                self.dirty = True
+                return []
+        return []
 
     def enqueue(self, batch, audio):
-        """A concurrent refill can include our current batch. Remove it by ID."""
-        self.sync()
+        """Hand off completed rows without waiting for the previous batch."""
+        self._collect()
         used = {job["id"] for job in batch}
-        self.jobs = [job for job in (self.jobs or []) if job["id"] not in used]
-        self.pending = self.network.submit(self._send, list(zip(batch, audio, strict=True)))
+        self.jobs = [job for job in self.jobs if job["id"] not in used]
+        if self.refill is not None:
+            self.excluded.update(used)
+        for job, pcm in zip(batch, audio, strict=True):
+            # Bound buffered PCM even if a future server issues more leases.
+            while len(self.pending) >= MAX_WINDOW:
+                with _measure(self.report, "wait"):
+                    wait(self.pending.values(), return_when=FIRST_COMPLETED)
+                self._collect()
+            if self.stop.is_set() or self.failed.is_set():
+                return
+            self.pending[job["id"]] = self.uploads.submit(self._send, job, pcm)
+        if (
+            self.refill is None
+            and self.local_ready()
+            and (not self.jobs or time.monotonic() >= self.next_refill)
+        ):
+            self._request()
+
+
+@contextmanager
+def _measure(report, phase):
+    """Emit local interval boundaries, including interrupted requests."""
+    report(("timing", (phase, 1, time.monotonic())))
+    try:
+        yield
+    finally:
+        report(("timing", (phase, -1, time.monotonic())))
 
 
 def _produce(jobs, controls, tuning, render, report):
@@ -367,13 +450,15 @@ def pipeline(
             unload()
             report("Tauolla. Puhemalli poistettu GPU-muistista.")
 
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-transfer") as network:
-        transfers = _Transfers(network, claim, submit, stop, report, local_ready)
+    with (
+        ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-upload") as uploads,
+        ThreadPoolExecutor(max_workers=1, thread_name_prefix="voice-refill") as refills,
+    ):
+        transfers = _Transfers(uploads, refills, claim, submit, stop, report, local_ready)
         while not stop.is_set():
             if not ready():
                 release()
                 transfers.sync()
-                transfers.jobs = []
                 report(
                     pause_message()
                     if pause_message
@@ -388,7 +473,8 @@ def pipeline(
                 renderer.render = _load_renderer(load)
                 if not ready():
                     continue
-            batch, audio = renderer.produce(jobs)
+            with _measure(report, "render"):
+                batch, audio = renderer.produce(jobs)
             release()
             if audio and not stop.is_set():
                 transfers.enqueue(batch, audio)

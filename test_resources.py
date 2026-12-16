@@ -81,7 +81,7 @@ class LocalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             controls = Controls(Path(folder))
             self.assertEqual(controls.values["parallel"], 0)
-            for size in (1, 2, 4, 8, 16, 24, 32, 64, 128, 0):
+            for size in (1, 2, 4, 8, 16, 24, 32, 64, 128, 192, 256, 0):
                 controls.save(dict(controls.values, parallel=size))
                 self.assertEqual(Controls(Path(folder)).values["parallel"], size)
             for invalid in (3, 7, 9, 127, 129, True):
@@ -187,8 +187,8 @@ class CampaignTests(unittest.TestCase):
         reports = []
         with (
             patch("worker.authorize", return_value=device),
-            patch.object(stop, "wait", return_value=False),
-            patch("worker.time.monotonic", side_effect=[0, 1, 20]),
+            patch("worker.time.monotonic", return_value=0) as clock,
+            patch.object(stop, "wait", side_effect=lambda _: setattr(clock, "return_value", 20)),
         ):
             run(
                 endpoint(SERVER),

@@ -11,7 +11,7 @@ Mikä jää omalle koneelleni?
 
 Paikalliset tiedot
 
-Rinnakkaisuusasetus, nopeusmittari ja automaattisen eräkoon vertailut pysyvät tietokoneella. Sovellus ei lähetä niitä RHM:lle. Palvelin määrää varattavien tehtävien enimmäismäärän. Lähetysten ajankohdista ja määrästä voi arvioida työtahtia.
+Rinnakkaisuusasetus, nopeusmittari, generointi-, lähetys- ja odotusajat sekä automaattisen eräkoon vertailut pysyvät tietokoneella. Sovellus ei lähetä niitä RHM:lle. Palvelin määrää varattavien tehtävien enimmäismäärän. Lähetysten ajankohdista ja määrästä voi arvioida työtahtia.
 
 Sovellus mittaa resursseja ikkunan ollessa auki, myös pienennettynä ja tauolla. GPU:n käyttöaste, lämpö ja teho voivat sisältää muiden ohjelmien kuormaa. Windowsissa Radeonin käyttöaste lasketaan paikallisista GPU-laskureista malliprosessin tunnisteen perusteella. Historiaan tallentuu kuormitetuimman moottorin käyttöprosentti ilman prosessitunnistetta. Laitteesta riippuen osa mittauksista puuttuu. CPU ja RAM koskevat sovelluksen prosessia. Verkkoliikennemittari laskee työpyyntöjen ja vastausten sisältötavuja. Historiaan ei tallenneta käyttäjätunnusta, tehtävätekstejä, kirjautumisavaimia tai ääniä.
 

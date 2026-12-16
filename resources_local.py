@@ -48,12 +48,14 @@ METRICS = {
     "rate": "Nopeus (kpl/h)",
 }
 traffic = 0
+_traffic_lock = threading.Lock()
 
 
 def transferred(size: int) -> None:
     """Add size in bytes to the process-local request and response payload counter."""
     global traffic
-    traffic += size
+    with _traffic_lock:
+        traffic += size
 
 
 def tree_size(root: Path) -> int:
@@ -283,8 +285,9 @@ class Controls:
                             write=max(0, io.write_bytes - last_io.write_bytes) / elapsed / 1e6,
                         )
                     last_io = io
-                values["network"] = (traffic - last_net) / elapsed / 1000
-                last_net = traffic
+                with _traffic_lock:
+                    values["network"] = (traffic - last_net) / elapsed / 1000
+                    last_net = traffic
                 if model_size is None:
                     model_size = tree_size(model_path)
                 values["free"] = shutil.disk_usage(self.directory).free / GB

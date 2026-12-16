@@ -13,7 +13,7 @@ Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoik
 
 ## Rinnakkaisajo
 
-Yksi säie omistaa mallin. Yksi taustasäie palauttaa edellisen erän äänet yksitellen ja täydentää varaukset. Device lukitsee yhteyden avaimen vaihdon ajaksi. Palvelin voi palauttaa myös juuri laskettavat tehtävät, joten sovellus suodattaa ne tunnisteittain. Älä käytä jonosijaa tunnisteena.
+Yksi säie omistaa mallin. Enintään neljä taustasäiettä lähettää ottoja. Varausten haku käyttää omaa säiettä. Työjono suodattaa myös haun aikana lähetykseen siirtyneet otot. Yleiskatsauksen paikallinen ajastin laskee päällekkäiset lähetykset vain kerran. Device lukitsee yhteyden avaimen vaihdon ajaksi. Palvelin voi palauttaa myös juuri laskettavat tehtävät, joten sovellus suodattaa ne tunnisteittain. Älä käytä jonosijaa tunnisteena.
 
 [Dynaaminen eräajo](synthesis.py) palauttaa jokaiselle syöteriville joko ääninäytteet tai arvon `None`. Jälkimmäinen tarkoittaa, että otto on kesken. [Työjono](session.py) säilyttää kesken olevat varaukset etusijalla ja täydentää vapaat paikat saman askelmäärän tehtävillä. Tyhjä näytepuskuri tarkoittaa virheellistä ottoa. Sitä ei lähetetä. Palvelin voi muuttaa järjestystä tai antaa saman tekstin uudella varauksella, joten laskentaa jatketaan vain saman tehtävän, varauksen ja syötteen kohdalla.
 

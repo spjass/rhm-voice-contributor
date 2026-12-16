@@ -69,12 +69,12 @@ class BatchModelTests(unittest.TestCase):
 
         with torch.inference_mode(), patch.object(torch, "randn", side_effect=noise):
             # Start at full width and keep refilling while long rows still have work.
-            queued = [dict(job, id=f"{i:064x}") for i, job in enumerate(jobs * 34)]
+            queued = [dict(job, id=f"{i:064x}") for i, job in enumerate(jobs * 66)]
             results = [None] * len(queued)
             active = synthesis._LiveBatch(model, cache)
             refilled = False
             while queued:
-                offered = queued[:128]
+                offered = queued[:256]
                 if active.jobs and len(offered) > len(active.jobs):
                     refilled = True
                     offered.reverse()

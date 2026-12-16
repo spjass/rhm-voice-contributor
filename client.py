@@ -8,8 +8,8 @@ from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 # The server uses a fixed window for this protocol version. Never send local limits.
-BATCH_SIZES = (1, 2, 4, 8, 16, 24, 32, 64, 128)
-MAX_WINDOW = 128
+BATCH_SIZES = (1, 2, 4, 8, 16, 24, 32, 64, 128, 192, 256)
+MAX_WINDOW = 256
 AUTO_MAX = 32
 
 

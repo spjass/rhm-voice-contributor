@@ -165,7 +165,7 @@ Section "Äänitalkoot"
   ClearErrors
   FileOpen $LogFile "$LogPath" w
   IfErrors noLog
-  FileWriteUTF16LE /BOM $LogFile "RHM Äänitalkoot 1.1.4$\r$\n"
+  FileWriteUTF16LE /BOM $LogFile "RHM Äänitalkoot 1.1.5$\r$\n"
   FileClose $LogFile
   IfErrors noLog haveLog
   noLog:

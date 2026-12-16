@@ -10,8 +10,10 @@ import tempfile
 import time
 import wave
 import webbrowser
+from collections import deque
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
@@ -23,7 +25,7 @@ from resources_local import transferred
 from session import GenerationError, pipeline, work
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.4"
+CLIENT_VERSION = "1.1.5"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -263,6 +265,29 @@ def _rate_delay(error: HTTPError) -> int:
     return MAX_BACKOFF
 
 
+class _RequestWindow:
+    """Share the coordinator's 240 request/minute budget across all session threads."""
+
+    def __init__(self):
+        """Keep timestamps only in memory. Other devices can still trigger HTTP 429."""
+        self.lock = Lock()
+        self.requests = deque()
+
+    def acquire(self, stop):
+        """Reserve one request or wait interruptibly for the oldest slot to expire."""
+        while True:
+            with self.lock:
+                now = time.monotonic()
+                while self.requests and self.requests[0] <= now - 60:
+                    self.requests.popleft()
+                if len(self.requests) < 240:
+                    self.requests.append(now)
+                    return
+                delay = self.requests[0] + 60 - now
+            if stop.wait(max(0.001, delay)):
+                raise Stopped
+
+
 class _QueueSession:
     """Coordinate one authenticated run across pauses and recoverable failures."""
 
@@ -281,6 +306,7 @@ class _QueueSession:
         self.controls = controls
         self.release_requested = release_requested
         self.auto_retry = auto_retry
+        self.requests = _RequestWindow()
         self.backoff = 5
         self.next_check = 0
         self.active = False
@@ -294,6 +320,7 @@ class _QueueSession:
         A 429 precedes acceptance. Do not replay ambiguous uploads after timeouts.
         A second refusal goes through the normal session backoff.
         """
+        self.requests.acquire(self.stop)
         try:
             return operation(*args, **kwargs)
         except HTTPError as error:
@@ -304,6 +331,7 @@ class _QueueSession:
         self.report(f"Pyyntöraja täyttyi (HTTP 429). Jatketaan {delay} sekunnin kuluttua.")
         if self.stop.wait(delay):
             raise Stopped
+        self.requests.acquire(self.stop)
         return operation(*args, **kwargs)
 
     def submit(self, job, pcm):

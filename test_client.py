@@ -16,6 +16,79 @@ class ClientTests(unittest.TestCase):
             style="name",
         )
 
+    def test_four_uploads_overlap_refill_and_stale_results_are_excluded(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier, Event
+
+        from session import _Transfers
+
+        group = Barrier(5, timeout=4)
+        jobs = [dict(self.job, id=f"{i:064x}") for i in range(6)]
+        sent = []
+
+        def send(job, audio):
+            if job in jobs[:4]:
+                group.wait()
+            sent.append(job)
+
+        def claim():
+            group.wait()
+            return jobs
+
+        with ThreadPoolExecutor(4) as uploads, ThreadPoolExecutor(1) as refills:
+            tx = _Transfers(
+                uploads, refills, claim, send, Event(), lambda event: None, lambda: True
+            )
+            tx.jobs = jobs.copy()
+            tx.enqueue(jobs[:5], [b"pcm"] * 5)
+            tx.refill.result(timeout=5)
+            for future in tx.pending.values():
+                future.result(timeout=5)
+            tx._collect()
+            self.assertEqual(tx.jobs, jobs[5:])
+            self.assertCountEqual(sent, jobs[:5])
+
+    def test_inflight_snapshot_cannot_reintroduce_a_later_upload(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from session import _Transfers
+
+        release = Event()
+        jobs = [dict(self.job, id=f"{i:064x}") for i in range(3)]
+
+        def claim():
+            self.assertTrue(release.wait(4))
+            return jobs
+
+        with ThreadPoolExecutor(4) as uploads, ThreadPoolExecutor(1) as refills:
+            tx = _Transfers(
+                uploads, refills, claim, lambda *_: None, Event(), lambda *_: None, lambda: True
+            )
+            tx.jobs = jobs.copy()
+            tx.enqueue(jobs[:1], [b"pcm"])
+            tx.enqueue(jobs[1:2], [b"pcm"])
+            for future in tx.pending.values():
+                future.result(timeout=3)
+            tx._collect()
+            release.set()
+            tx.refill.result(timeout=3)
+            self.assertEqual(tx.next_jobs(lambda: True), jobs[2:])
+
+    def test_overlapping_uploads_count_once(self):
+        from dashboard import PhaseTimes
+
+        times = PhaseTimes()
+        times.record("upload", 1, 1)
+        times.record("upload", 1, 2)
+        times.record("render", 1, 2)
+        times.record("upload", -1, 3)
+        self.assertEqual(times.seconds("upload", 4), 3)
+        times.record("upload", -1, 5)
+        self.assertEqual(times.seconds("upload", 6), 4)
+        self.assertEqual(times.seconds("render", 6), 4)
+        self.assertEqual(times.seconds("wait", 6), 0)
+
     def test_pipeline_overlaps_upload_with_next_render(self):
         from threading import Event
         from types import SimpleNamespace
@@ -55,7 +128,7 @@ class ClientTests(unittest.TestCase):
             None,
             lambda: True,
         )
-        self.assertEqual(sent, source)
+        self.assertCountEqual(sent, source)
         self.assertEqual(reports.count("created"), 8)
         self.assertEqual(reports.count("sent"), 8)
 
@@ -80,8 +153,8 @@ class ClientTests(unittest.TestCase):
             for _ in range(4):
                 self.assertEqual(tuning.choose({"parallel": 0}, 8), size)
                 tuning.observe([bytes(4800)] * size, 1)
-        for size in (128, 64, 32, 24, 16, 8, 4, 2, 1):
-            self.assertEqual(tuning.choose({"parallel": 128}, 8), size)
+        for size in (256, 192, 128, 64, 32, 24, 16, 8, 4, 2, 1):
+            self.assertEqual(tuning.choose({"parallel": 256}, 8), size)
             tuning.reduce(size)
 
     def test_complete_large_window_and_reject_overflow(self):
@@ -89,7 +162,7 @@ class ClientTests(unittest.TestCase):
 
         from session import BatchSize, _checked_window, _produce
 
-        source = [dict(self.job, id=f"{i:064x}") for i in range(129)]
+        source = [dict(self.job, id=f"{i:064x}") for i in range(257)]
         with self.assertRaises(ValueError):
             _checked_window(lambda: source)
         jobs = _checked_window(lambda: source[:-1])
@@ -100,11 +173,11 @@ class ClientTests(unittest.TestCase):
 
         events = []
         batch, clips = _produce(
-            jobs, SimpleNamespace(values={"parallel": 128}), BatchSize(), generate, events.append
+            jobs, SimpleNamespace(values={"parallel": 256}), BatchSize(), generate, events.append
         )
         self.assertEqual(batch, jobs)
-        self.assertEqual(len(clips), 128)
-        self.assertIn(("parallel", 128), events)
+        self.assertEqual(len(clips), 256)
+        self.assertIn(("parallel", 256), events)
 
     def test_invalid_middle_row_keeps_other_leases_and_retries_only_the_bad_take(self):
         from threading import Event
@@ -146,7 +219,7 @@ class ClientTests(unittest.TestCase):
             lambda: True,
         )
         self.assertEqual(calls, [jobs, jobs[1]])
-        self.assertEqual(
+        self.assertCountEqual(
             sent,
             [
                 (jobs[0], encode_pcm(good)),

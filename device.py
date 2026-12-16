@@ -171,20 +171,22 @@ class Device(Jobs):
 
     def post(self, **body):
         """Send action fields as keywords. Retry once after a 401 with renewed access."""
-        # Status and upload can overlap. Rotate credentials only once.
+        # Only key rotation needs serialization. Each request uses its own snapshot.
         with self.request_lock:
-            return self._send(body)
-
-    def _send(self, body):
-        if self.access is None or self.clock() >= self.deadline:
-            self.renew()
+            if self.access is None or self.clock() >= self.deadline:
+                self.renew()
+            access = self.access
         try:
-            return self.access.post(**body)
+            return access.post(**body)
         except PermissionError as exc:
             if exc.args != (401,):
                 raise
-            self.renew()
-            return self.access.post(**body)
+            with self.request_lock:
+                # A concurrent 401 may already have rotated this exact credential.
+                if self.access is access:
+                    self.renew()
+                access = self.access
+            return access.post(**body)
 
 
 class KeyringVault:

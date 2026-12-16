@@ -56,6 +56,41 @@ def progress(data):
     )
 
 
+class PhaseTimes:
+    """Track wall seconds for each phase. Concurrent uploads share one clock."""
+
+    def __init__(self):
+        """Reset the counters for a new run."""
+        self.active = {}
+        self.started = {}
+        self.elapsed = {}
+
+    def record(self, phase, change, now):
+        """Apply a start (+1) or finish (-1) event timestamped by the worker."""
+        count = self.active.get(phase, 0)
+        if count == 0:
+            self.started[phase] = now
+        self.active[phase] = count + change
+        if not self.active[phase]:
+            self.elapsed[phase] = self.seconds(phase, now)
+            del self.started[phase]
+
+    def seconds(self, phase, now):
+        """Include any interval that is still in progress at sample time."""
+        return self.elapsed.get(phase, 0) + max(0, now - self.started.get(phase, now))
+
+    def label(self, now):
+        """Format cumulative per-run timings for the overview."""
+        return "   ·   ".join(
+            f"{title} {self.seconds(key, now):.1f} s".replace(".", ",")
+            for key, title in (
+                ("render", "Generointi"),
+                ("upload", "Lähetys"),
+                ("wait", "Verkon odotus"),
+            )
+        )
+
+
 class Dashboard:
     """Manage local resource settings, live readings and history on the Tk thread."""
 
@@ -76,6 +111,8 @@ class Dashboard:
         self.active = 0
         self.count = 0
         self.parallel = 1
+        self.phases = PhaseTimes()
+        self.timings = tk.StringVar()
         self.speed = tk.StringVar(value="—")
         self.previous_work = 0
         self.last_data = {}
@@ -97,6 +134,7 @@ class Dashboard:
             row=14, column=0, columnspan=3, sticky="w", pady=6
         )
         ttk.Label(pane, textvariable=self.reason).grid(row=15, column=0, columnspan=3, sticky="w")
+        ttk.Label(pane, textvariable=self.timings).grid(row=16, column=0, columnspan=3, sticky="w")
         ttk.Button(pane, text="Tietosuojaseloste", command=lambda: privacy(pane)).grid(
             row=10, column=2, sticky="e"
         )
@@ -172,7 +210,7 @@ class Dashboard:
         self._label(row, "Samanaikaiset äänitykset", size=14, bold=True).grid(
             row=0, column=0, sticky="w"
         )
-        self._label(row, "64 ja 128 ovat kokeellisia", size=12, color=MINT).grid(
+        self._label(row, "64–256 ovat kokeellisia", size=12, color=MINT).grid(
             row=1, column=0, sticky="w"
         )
         for index, size in enumerate(PARALLEL):
@@ -182,7 +220,7 @@ class Dashboard:
                 value=size,
                 variable=self.fields["parallel"],
                 command=self.paint_options,
-            ).grid(row=index // 5, column=1 + index % 5, sticky="w", padx=5)
+            ).grid(row=index // 6, column=1 + index % 6, sticky="w", padx=5)
 
     def _resource_sliders(self, frame):
         """Bind each draft resource key to one slider and its value label."""
@@ -489,6 +527,7 @@ class Dashboard:
         )
         info = self.controls.reason if self.session_start else ""
         if self.session_start:
+            self.timings.set(self.phases.label(now))
             elapsed = max(1, now - self.session_start)
             self.speed.set(
                 f"{self.count * 3600 / elapsed:,.0f}".replace(",", " ") if self.count else "—"

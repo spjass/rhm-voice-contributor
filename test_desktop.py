@@ -199,8 +199,8 @@ def load(reference,report,controls):
     def test_multiple_clips_in_isolated_process(self):
         self.worker.start(self.root / "sample")
         # Combined frames exceed the previous 20.8 MB pipe limit.
-        jobs = [dict(text="larger", id=f"{i:064x}", lease="b" * 64) for i in range(128)]
-        self.assertEqual([len(x) for x in self.worker.render(jobs)], [36000] * 128)
+        jobs = [dict(text="larger", id=f"{i:064x}", lease="b" * 64) for i in range(256)]
+        self.assertEqual([len(x) for x in self.worker.render(jobs)], [36000] * 256)
         self.assertEqual(len(self.worker.render(dict(text="ok"))), 4800)
 
     def test_unfinished_clip_survives_windows_pipe(self):

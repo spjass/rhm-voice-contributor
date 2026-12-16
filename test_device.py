@@ -32,6 +32,50 @@ class DeviceTests(unittest.TestCase):
         self.post = self.connect.return_value.post
         self.device = Device(URL, CODE, self.vault, self.connect, lambda: self.now)
 
+    def test_four_simultaneous_unauthorized_requests_rotate_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        barrier = Barrier(4, timeout=4)
+
+        def expired(**body):
+            barrier.wait()
+            raise PermissionError(401)
+
+        old, fresh = Mock(), Mock()
+        old.post.side_effect = expired
+        fresh.post.return_value = {"accepted": True}
+        pair, refresh = Mock(), Mock()
+        pair.post.return_value = FIRST
+        refresh.post.return_value = SECOND
+        self.connect.side_effect = [pair, old, refresh, fresh]
+        self.device.renew()
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda i: self.device.post(action="submit", id=i), range(4)))
+        self.assertEqual(results, [{"accepted": True}] * 4)
+        refresh.post.assert_called_once_with(action="refresh")
+        self.assertEqual(self.vault.item, (URL, ROTATED))
+
+    def test_request_window_waits_only_for_oldest_slot_and_stops(self):
+        from unittest.mock import patch
+
+        from worker import Stopped, _RequestWindow
+
+        budget = _RequestWindow()
+        stop = Mock()
+        stop.wait.return_value = True
+        with patch("worker.time.monotonic", return_value=3) as clock:
+            for _ in range(240):
+                budget.acquire(stop)
+            stop.wait.assert_not_called()
+            clock.return_value = 60
+            with self.assertRaises(Stopped):
+                budget.acquire(stop)
+            stop.wait.assert_called_once_with(3)
+            clock.return_value = 63
+            budget.acquire(stop)
+            self.assertEqual(len(budget.requests), 1)
+
     def test_return_after_day(self):
         self.post.side_effect = [FIRST, SECOND, {"task": None}]
         self.device.renew()
@@ -380,7 +424,7 @@ class CoordinatorRetryTests(unittest.TestCase):
         from worker import Connection
 
         connection = Connection(URL, ACCESS)
-        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.4"), connection.opener.addheaders)
+        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.5"), connection.opener.addheaders)
         connection.opener = Mock()
         jobs = [
             dict(
@@ -393,7 +437,7 @@ class CoordinatorRetryTests(unittest.TestCase):
                 style="flow",
                 take=1,
             )
-            for i in range(128)
+            for i in range(256)
         ]
         body = json.dumps({"tasks": jobs}, ensure_ascii=False).encode()
         self.assertGreater(len(body), 65536)
@@ -405,7 +449,7 @@ class CoordinatorRetryTests(unittest.TestCase):
         )
         request = connection.opener.open.call_args.args[0]
         self.assertEqual(json.loads(request.data), {"action": "claimWindow"})
-        response = io.BytesIO(b" " * 524289)
+        response = io.BytesIO(b" " * 1048577)
         response.status = 200
         connection.opener.open.return_value = response
         with self.assertRaisesRegex(ValueError, "Invalid response"):
