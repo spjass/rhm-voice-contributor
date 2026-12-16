@@ -91,7 +91,7 @@ Asennus tarvitaan vain kerran. Asennuskansion siirtäminen voi rikkoa virtuaaliy
 
 ### Jos mallin lataus keskeytyy Windowsissa
 
-Avaa **Päivitykset** ja tarkista, että käytössäsi on vähintään versio 1.0.2. Jos käytössä on vanhempi versio, valitse **Tarkista päivitykset** ja **Päivitä nyt** ennen ajon aloittamista.
+Avaa **Päivitykset** ja tarkista, että käytössäsi on vähintään versio 1.1.0. Jos käytössä on vanhempi versio, valitse **Tarkista päivitykset** ja **Päivitä nyt** ennen ajon aloittamista.
 
 Windowsissa NVIDIA-korteilla malli ladataan osissa. Työjonon puhemalli toimii erillisessä prosessissa. Jos se sulkeutuu, sovellus näyttää viimeisen vaiheen sekä virhetyypin tai prosessin lopetuskoodin. Kirjoita molemmat muistiin mahdollista virheraporttia varten. Käynnissä olevan latauksen voi keskeyttää valitsemalla **Lopeta**. Jos sovellus ilmoittaa GPU-muistin loppuneen, tarkista **Resurssit**-välilehden GPU-muistiraja ja sulje muita näytönohjainta käyttäviä ohjelmia. Malliprosessin virheitä ja resurssitietoja ei lähetetä RHM:lle.
 
@@ -116,15 +116,23 @@ Radeon edellyttää Windows 11:tä ja [AMD:n tukemaa laitetta](https://rocm.docs
 
 Äänitalkoot tuottaa Retro Hockey Managerin selostusta. Osallistuminen on vapaaehtoista. Näytönohjaimen käyttö voi kasvattaa sähkölaskua, lämmittää konetta ja hidastaa muita sovelluksia. Käytä omaa konettasi tai pyydä koneen omistajalta lupa.
 
+### Samanaikaiset äänitykset (1.1.0)
+
+Valitse **Resurssit → Samanaikaiset äänitykset** ja paina **Tallenna asetukset**. Muutos koskee seuraavaa erää. **Auto** aloittaa yhdestä ja kokeilee suurempia eriä (2, 4 ja 8). Se vertaa tuotetun äänen kestoa laskenta-aikaan erikseen nimille ja lauseille. Jos nopeus ei parane vähintään 3 %, sovellus palaa edelliseen kokoon. Voit myös valita enimmäismäärän itse. Jos erä epäonnistuu, sovellus yrittää pienemmällä erällä. Yksittäisen oton virheessä noudatetaan automaattisen uudelleenyrityksen asetusta.
+
+Sama puhemalli käsittelee useita tekstejä kerralla. Edellisen erän lähetys ja seuraavien tehtävien haku voivat jatkua taustalla. Palvelimen tuki, tilin varausraja ja saatavilla olevat tehtävät vaikuttavat todelliseen eräkokoon. Vanha palvelin antaa yhden tehtävän kerrallaan.
+
+Yleiskatsauksen **Äänitteitä/h** näyttää tällä ajolla tuotettujen äänitteiden tuntikeskiarvon. Aika alkaa käynnistyspainalluksesta ja sisältää lataukset ja tauot. Lähetykset lasketaan erikseen.
+
 ### Kirjautuminen ja laiteavain
 
 Sovellus tallentaa vaihtuvan uusimisavaimen käyttöjärjestelmän avainnippuun (Windows Credential Manager, macOS Keychain tai Linux Secret Service). Tarvitset uuden vahvistuksen 90 päivän käyttötauon jälkeen. Valitse **Lopeta** ja sitten **Kirjaudu ulos**, jos haluat poistaa kirjautumisen. Uloskirjautuminen tarvitsee verkkoyhteyden.
 
-Painikkeella käynnistetty laskenta jatkuu oletuksena myös akulla. Voit rajata sen verkkovirtaan tai tuetulla työpöydällä viiden minuutin käyttämättömyyteen. Tauko vaikuttaa viimeistään nykyisen oton jälkeen.
+Painikkeella käynnistetty laskenta jatkuu oletuksena myös akulla. Voit rajata sen verkkovirtaan tai tuetulla työpöydällä viiden minuutin käyttämättömyyteen. Tauko vaikuttaa viimeistään nykyisen erän jälkeen.
 
 Kun valitset **Vain kun kone on ollut käyttämättä 5 minuuttia**, myös **Vapauta GPU-muisti tauon aikana** tulee valituksi. Voit muuttaa jälkimmäistä valintaa erikseen ennen käynnistystä. Sovellus poistaa puhemallin GPU-muistista ja tyhjentää PyTorchin vapaan välimuistin tauolla. Ajuri voi edelleen varata hieman muistia. Malli ladataan uudelleen paikalliselta levyltä vasta seuraavaa tehtävää varten. Tämä voi hidastaa ensimmäistä ottoa tauon jälkeen. Lyhyet GPU:n työaikatavoitteen säätötauot eivät pura mallia.
 
-Lopeta hylkää lähettämättömän tuloksen. Jo alkanut lähetys voi valmistua. Sulkeminen odottaa työn päättymistä, jotta väliaikainen ääninäyte voidaan poistaa. Älä jaa näytettä. Automaattista käynnistystä ei asenneta.
+Lopeta hylkää lähettämättömät tulokset. Jo alkanut lähetys voi valmistua. Sulkeminen odottaa työn päättymistä, jotta väliaikainen ääninäyte voidaan poistaa. Älä jaa näytettä. Automaattista käynnistystä ei asenneta.
 
 Paikallinen GPU-testi on vapaaehtoinen ja erillinen. Se käyttää omaa luvallista synteettistä WAV-näytettä ja tuottaa kaksi koeääntä paikalliseen koe-kansioon. Windowsissa valitse **Testaa näytönohjain**, Macilla **Testaa.command** tai Linuxissa `sh aanitalkoot.sh test`.
 
@@ -155,6 +163,7 @@ Sama POST-osoite ja Bearer-otsikko. Vastauksille `Cache-Control: no-store`. Sove
 
 - Selain saa RHM-istunnon perusteella kertakäyttöisen 60 sekunnin tunnisteen ja välittää sen sovellukselle paikallisesti. Sovellus kuuntelee satunnaisessa portissa enintään kymmenen minuuttia ja vaihtaa tunnisteen avaimiin `pair`-pyynnöllä.
 - Sovellus tarkistaa talkoiden tilan ennen kirjautumista tyhjällä saatavuuspyynnöllä. Kirjautumisen jälkeen `status` palauttaa tilan, käyttäjänimen, tehtävien määrän ja puuttuvien ottojen määrän. HTTP 423 keskeyttää työn tilapäisesti ja 410 päättää sen.
+- Kun `status` ilmoittaa `claimWindow: true`, sovellus pyytää toiminnolla `claimWindow` enintään 16 tehtävää. Vastauksen `tasks` sisältää myös laitteen keskeneräiset varaukset. Aiemman palvelimen kanssa käytetään `claim`-toimintoa. Kunkin oton lähetys vaatii oman voimassa olevan varauksen.
 - `reference` palauttaa yhdistetyn laitteen voimassa olevalla käyttöavaimella kentät `wav` (base64) ja `sha256`. Näyte on enintään 4 MiB ja 30 sekuntia, 16-bittinen PCM WAV, 16–48 kHz, yksi tai kaksi kanavaa.
 - `refresh` hyväksyy vain nykyisen uusimisavaimen ja vaihtaa sen atomisesti. Molempien toimintojen onnistunut vastaus on HTTP 200 ja JSON-objekti, jonka kentät ovat `access`, `refresh` (eri 64 merkin heksa-avaimet) sekä satunnainen yhteystunniste `device` ja `expiresIn` (28800 sekuntia). Palvelin tallentaa avaimista vain tiivisteet. Uusimisavain vanhenee 90 vuorokauden kuluttua myöntämisestä. Uusi avain aloittaa uuden jakson.
 - Sovellus uusii avaimen ajon alussa sekä ennen seuraavaa työpyyntöä, kun voimassaoloa on jäljellä enintään 15 minuuttia. Tilakyselyt jatkuvat myös tauolla. Jos yhteys katkeaa juuri avaimen vaihtuessa, uusi paritus voi olla tarpeen.

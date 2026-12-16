@@ -27,6 +27,139 @@ def accelerator(torch):
     raise RuntimeError("Tuettua näytönohjainta ei löytynyt.")
 
 
+def _batch_prompt(tts, cache, jobs):
+    """Build a causal right-padded prefix and independent limits per utterance."""
+    import torch
+
+    if cache["mode"] != "reference":
+        raise ValueError("Expected a reference-only prompt")
+    tokens = [list(tts.text_tokenizer(re.sub(r"\s+", " ", prompt(job)))) for job in jobs]
+    limits = [min(512, 6 * len(row) + 10) for row in tokens]
+    ref, audio, _, audio_mask = tts._make_ref_prefix(cache["ref_audio_feat"], "cpu")
+    lengths = [len(ref) + len(row) + 1 for row in tokens]
+    width = max(lengths)
+    if width + max(limits) > tts.config.max_length:
+        raise ValueError("Speech context too long")
+    ids = torch.zeros(len(jobs), width, dtype=torch.long)
+    ids[:, : len(ref)] = ref
+    for i, row in enumerate(tokens):
+        ids[i, len(ref) : lengths[i]] = torch.tensor(row + [tts.audio_start_token])
+    # Reference-only conditioning is identical for every row. Text positions
+    # have a zero audio mask, so we only have to encode the reference once.
+    dtype = tts.base_lm.embed_tokens.weight.dtype
+    ref_embed = tts.enc_to_lm_proj(tts.feat_encoder(audio[None].to(tts.device, dtype)))
+    text = tts.base_lm.embed_tokens(ids.to(tts.device))
+    if tts.config.lm_config.use_mup:
+        text = text * tts.config.lm_config.scale_emb
+    mask = audio_mask.to(tts.device).bool()[None, :, None]
+    prefix = torch.where(mask, ref_embed, text[:, : len(ref)])
+    text[:, : len(ref)] = prefix
+    hidden, base_keys = tts.base_lm(inputs_embeds=text, is_causal=True)
+    head = hidden[:, : len(ref)]
+    hidden[:, : len(ref)] = torch.where(mask, tts.fsq_layer(head), head)
+    features = torch.zeros_like(hidden)
+    features[:, : len(ref)] = ref_embed * mask
+    fused = tts.fusion_concat_proj(torch.cat((hidden, features), -1))
+    residual, residual_keys = tts.residual_lm(inputs_embeds=fused, is_causal=True)
+    rows = torch.arange(len(jobs), device=tts.device)
+    ends = torch.tensor(lengths, device=tts.device)
+    return (
+        hidden[rows, ends - 1],
+        residual[rows, ends - 1],
+        ends,
+        limits,
+        base_keys,
+        residual_keys,
+        width,
+    )
+
+
+class _SpeechDecoder:
+    """One batch's private MiniCPM4 cache. Never mutate the single-job cache."""
+
+    def __init__(self, lm, keys, capacity):
+        """Reserve just the current prompt and its bounded output."""
+        self.lm = lm
+        self.layers = []
+        for key, value in keys:
+            batch, heads, length, dim = key.shape
+            pair = key.new_zeros((2, batch, heads, capacity, dim))
+            pair[0, :, :, :length] = key
+            pair[1, :, :, :length] = value
+            self.layers.append(pair)
+
+    def step(self, hidden, positions, slot, mask):
+        """Apply each row's true rotary position while skipping its padding gap."""
+        import torch
+        from voxcpm.modules.minicpm4.model import apply_rotary_pos_emb
+
+        if self.lm.rope_emb is not None:
+            cos, sin = self.lm.rope_emb(positions[:, None, None])
+        for layer, pair in zip(self.lm.layers, self.layers, strict=True):
+            attn = layer.self_attn
+            x = layer.input_layernorm(hidden)
+            shape = (len(x), -1, 1, attn.head_dim)
+            q, k = attn.q_proj(x).view(shape), attn.k_proj(x).view(shape)
+            if self.lm.rope_emb is not None:
+                q, k = apply_rotary_pos_emb(q, k, cos, sin)
+            pair[0, :, :, slot : slot + 1] = k
+            pair[1, :, :, slot : slot + 1] = attn.v_proj(x).view(shape)
+            out = torch.nn.functional.scaled_dot_product_attention(
+                q.contiguous(), pair[0], pair[1], attn_mask=mask, enable_gqa=True
+            )
+            scale = layer.scale_depth / layer.num_hidden_layers**0.5 if layer.use_mup else 1
+            hidden = hidden + attn.o_proj(out.flatten(1)) * scale
+            hidden = hidden + layer.mlp(layer.post_attention_layernorm(hidden)) * scale
+        return self.lm.norm(hidden)
+
+
+def _batch_audio(tts, cache, jobs):
+    """Generate reference-conditioned speech in lockstep, stopping each row separately."""
+    import torch
+
+    steps = jobs[0]["steps"]
+    if any(job["steps"] != steps for job in jobs):
+        raise ValueError("Mixed diffusion schedules")
+    hidden, residual, ends, limits, keys, extra, width = _batch_prompt(tts, cache, jobs)
+    capacity = width + max(limits)
+    base = _SpeechDecoder(tts.base_lm, keys, capacity)
+    secondary = _SpeechDecoder(tts.residual_lm, extra, capacity)
+    del keys, extra
+    columns = torch.arange(capacity, device=tts.device)
+    valid = columns[None, :] < ends[:, None]
+    condition = hidden.new_zeros(len(jobs), tts.audio_vae.latent_dim, tts.patch_size)
+    patches = []
+    lengths = [0] * len(jobs)
+    for i in range(max(limits)):
+        state = torch.cat((tts.lm_to_dit_proj(hidden), tts.res_to_dit_proj(residual)), -1)
+        condition = tts.feat_decoder(
+            mu=state, patch_size=tts.patch_size, cond=condition, n_timesteps=steps, cfg_value=2.0
+        ).contiguous()
+        patches.append(condition)
+        flags = tts.stop_head(tts.stop_actn(tts.stop_proj(hidden))).argmax(-1).tolist()
+        for row, flag in enumerate(flags):
+            if not lengths[row] and ((i > 2 and flag == 1) or i + 1 >= limits[row]):
+                lengths[row] = i + 1
+        if all(lengths):
+            break
+        slot = width + i
+        valid[:, slot] = True
+        mask = valid[:, None, None, :].contiguous()
+        features = tts.feat_encoder(condition.transpose(1, 2).unsqueeze(1).contiguous())
+        embedding = tts.enc_to_lm_proj(features)[:, 0]
+        hidden = tts.fsq_layer(base.step(embedding, ends + i, slot, mask))
+        fused = tts.fusion_concat_proj(torch.cat((hidden, embedding), -1))
+        residual = secondary.step(fused, ends + i, slot, mask)
+    # Trim before decoding. Padding a short take with another row's duration
+    # would alter the waveform at its end and waste codec memory.
+    del base, secondary
+    latent = torch.cat(patches, dim=-1)
+    return [
+        tts.audio_vae.decode(latent[j : j + 1, :, : n * tts.patch_size].contiguous().float()).cpu()
+        for j, n in enumerate(lengths)
+    ]
+
+
 def cached_generator(tts, reference):
     """Bind one verified reference path to a VoxCPM2 speech model.
 
@@ -49,6 +182,7 @@ def cached_generator(tts, reference):
         )
         return audio
 
+    generate.batch = lambda jobs: _batch_audio(tts, cache, jobs)
     return generate
 
 
@@ -211,6 +345,8 @@ def load(reference, report, controls=None):
     def render(job):
         """Synthesize one job and resample the waveform for the coordinator."""
         configure()
+        if isinstance(job, list):
+            return [resample(signal.float().flatten()).tolist() for signal in generate.batch(job)]
         signal = generate(job).to(device="cpu", dtype=torch.float32).flatten()
         return resample(signal).tolist()
 

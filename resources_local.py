@@ -22,7 +22,9 @@ MIN_DISK_GB = 6
 # One reference (up to 4 MiB) or two local takes, plus SQLite working space.
 WRITE_MARGIN = 6_000_000
 
+PARALLEL = (0, 1, 2, 4, 8)
 OPTIONS = {
+    "parallel": ("Samanaikaiset äänitykset", 0, 8, 0),
     "gpu": ("GPU:n työaika", 5, 100, 60),
     "cpu": ("CPU-säikeet", 1, 100, 50),
     "vram": ("GPU-muisti", 10, 100, 100),
@@ -149,6 +151,8 @@ class Controls:
         for k, (_, lo, hi, d) in OPTIONS.items():
             if type(self.values[k]) is not int or not lo <= self.values[k] <= hi:
                 self.values[k] = d
+        if self.values["parallel"] not in PARALLEL:
+            self.values["parallel"] = 0
         if type(saved.get("disk")) is int and saved["disk"] < MIN_DISK_GB:
             self.values["disk"] = MIN_DISK_GB
         self.sample = {}
@@ -169,8 +173,13 @@ class Controls:
         Args:
             values: Complete mapping of resource keys to integer limits.
         """
-        if set(values) != set(OPTIONS) or any(
-            type(v) is not int or not OPTIONS[k][1] <= v <= OPTIONS[k][2] for k, v in values.items()
+        if (
+            set(values) != set(OPTIONS)
+            or values.get("parallel") not in PARALLEL
+            or any(
+                type(v) is not int or not OPTIONS[k][1] <= v <= OPTIONS[k][2]
+                for k, v in values.items()
+            )
         ):
             raise ValueError("Invalid resource limits")
         tmp = self.settings.with_suffix(".tmp")

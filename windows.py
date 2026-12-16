@@ -114,11 +114,22 @@ def _serve(send):
     for line in sys.stdin.buffer:
         packet = json.loads(line)
         controls.values = packet["limits"]
-        samples = render(packet["job"])
-        if not 4800 <= len(samples) <= 480000:
-            raise ValueError("Invalid sample count")
-        raw = array("f", samples).tobytes()
-        send({"audio": base64.b64encode(raw).decode("ascii"), "memory": controls.memory()})
+        jobs = packet["job"]
+        try:
+            samples = render(jobs)
+        except (MemoryError, RuntimeError, ValueError):
+            if not isinstance(jobs, list):
+                raise
+            send({"reduce": True, "memory": controls.memory()})
+            continue
+        clips = samples if isinstance(jobs, list) else [samples]
+        encoded = []
+        for clip in clips:
+            if not 4800 <= len(clip) <= 480000:
+                raise ValueError("Invalid sample count")
+            raw = array("f", clip).tobytes()
+            encoded.append(base64.b64encode(raw).decode("ascii"))
+        send({"audio": encoded, "memory": controls.memory()})
 
 
 def _child():
@@ -184,8 +195,8 @@ class ModelProcess:
         """Keep blocking Windows pipe reads off the thread that handles Stop."""
         try:
             with stream:
-                # 20 s at 24 kHz as base64 float32 plus the JSON envelope.
-                for line in iter(lambda: stream.readline(2_600_000), b""):
+                # Up to eight clips of 20 s at 24 kHz as base64 float32 plus the JSON envelope.
+                for line in iter(lambda: stream.readline(8 * 2_600_000), b""):
                     if not line.endswith(b"\n"):
                         break
                     self.messages.put(line)
@@ -236,8 +247,16 @@ class ModelProcess:
     def render(self, job):
         """Send validated speech parameters without real lease identifiers."""
         self.phase = "Puheen tuottaminen"
-        result = self._request({"job": dict(job, id="0" * 64, lease="0" * 64)})
-        return array("f", base64.b64decode(result["audio"], validate=True))
+        batch = isinstance(job, list)
+        jobs = job if batch else [job]
+        clean = [dict(item, id="0" * 64, lease="0" * 64) for item in jobs]
+        result = self._request({"job": clean if batch else clean[0]})
+        if result.get("reduce"):
+            raise MemoryError("Pienennä eräkokoa")
+        if len(result["audio"]) != len(jobs):
+            raise GenerationError("Virheellinen eräkoko")
+        clips = [array("f", base64.b64decode(raw, validate=True)) for raw in result["audio"]]
+        return clips if batch else clips[0]
 
     def close(self):
         """Release all native allocations on pause, cancellation, failure or logout."""

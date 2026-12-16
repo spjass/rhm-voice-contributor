@@ -7,9 +7,15 @@ Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoik
 1. [Contributor.start](contributor.pyw) lukee käyttöliittymän valinnat ja käynnistää työsäikeen. Se välittää valinnoista kopiot, koska Tk-muuttujat kuuluvat käyttöliittymäsäikeelle.
 2. [worker.authorize](worker.py) jatkaa tallennettua kirjautumista tai avaa [selaimen paluuyhteyden](browser_login.py). [Device.renew](device.py) vaihtaa kertatunnisteen tai uusimisavaimen uuteen avainpariin. Vain uusimisavain ja palvelimen osoite tallennetaan käyttöjärjestelmän tunnistetietovarastoon.
 3. [worker.run](worker.py) luo väliaikaisen kansion. Samassa tiedostossa oleva `_QueueSession` tarkistaa talkoiden tilan, paikalliset rajat ja ääninäytteen. Se päättää myös, milloin virheen jälkeen voi yrittää uudelleen.
-4. [session.work](session.py) varaa kerrallaan yhden tehtävän. [validate_job](client.py) tarkistaa palvelimelta saadut kentät ennen mallin latausta. Tarkista erityisesti, että tehtävä ei voi määrätä tiedostopolkuja, ajettavaa koodia tai lähetyskohdetta.
-5. [synthesis.load](synthesis.py) palauttaa funktion, joka tuottaa yhden oton. Saman ajon otot käyttävät mallia ja näytteestä laskettuja piirteitä uudelleen. [Controls.wrap](resources_local.py) mittaa laskenta-ajan ja laskee seuraavan sallitun aloitushetken.
+4. [session.pipeline](session.py) käsittelee tehtäviä erissä. Vanhoilla palvelimilla session.work varaa kerrallaan yhden tehtävän. [validate_job](client.py) tarkistaa palvelimelta saadut kentät ennen mallin latausta. Tarkista erityisesti, että tehtävä ei voi määrätä tiedostopolkuja, ajettavaa koodia tai lähetyskohdetta.
+5. [synthesis.load](synthesis.py) palauttaa funktion, joka tuottaa yhden oton tai erän syötteen mukaisessa järjestyksessä. Saman ajon otot käyttävät mallia ja näytteestä laskettuja piirteitä uudelleen. [Controls.wrap](resources_local.py) mittaa laskenta-ajan ja laskee seuraavan sallitun aloitushetken.
 6. [encode_pcm](client.py) muuntaa näytteet 24 kHz:n monoääneksi. [Jobs.submit](worker.py) lähettää tehtävän tunnisteen, varauksen ja äänidatan. Palvelimen kuittaus kertoo vastaanotosta. Pelipaketin julkaisu tapahtuu erikseen.
+
+## Rinnakkaisajo
+
+Yksi säie omistaa mallin. Yksi taustasäie palauttaa edellisen erän äänet yksitellen ja täydentää varaukset. Device lukitsee yhteyden avaimen vaihdon ajaksi. Palvelin voi palauttaa myös juuri laskettavat tehtävät, joten sovellus suodattaa ne tunnisteittain. Älä käytä jonosijaa tunnisteena.
+
+VoxCPM2:n eräajo käyttää malliversion 2.0.3 sisäisiä rajapintoja. Tekstit täytetään oikealta, ja jokaisella rivillä on oma sijainti, huomiomaski ja lopetuskohta. Vertaa mallia päivitettäessä lyhyitä ja pitkiä tekstejä vakioidulla kohinalla yksittäisajoon. Tarkista äänen pituudet ja sisältö ennen jakelua.
 
 ## Windowsin malliprosessi
 
@@ -71,3 +77,9 @@ Windowsissa luo ympäristö komennolla `py -3.12 -m venv .venv-review` ja aktivo
 - Pidä paikalliset mittarit erillään verkkopyynnöistä. Jos muutat tallennettavia tietoja, päivitä myös [tietosuojaseloste](TIETOSUOJA.md) ja [poisto](uninstall.py).
 - Kun lisäät ajonaikaisen tiedoston, tarkista [Unix-paketointi](package.sh), [Windows-asentaja](setup.nsi) ja poisto. Lähdekoodipakettiin kuuluvat myös testit ja työkalujen asetukset.
 - Tarkista lähdetiedostojen erot ennen pakettien rakentamista. Kokeile asennusta, GPU-ajoa ja poistoa kohdelaitteella erillisellä testikäyttäjällä. Katso [rakennusohje](README.md#asentajan-rakentaminen).
+
+Pienennetyn mallin vertailutesti käyttää asennetun VoxCPM2:n asetustiedostoa, satunnaisia painoja ja synteettisiä syötteitä. Aja sovelluksen Python-ympäristössä. Valitse laitteeksi mps, cuda tai cpu.
+
+```sh
+RHM_TEST_DEVICE=mps RHM_TEST_CONFIG=/polku/malliin/config.json python -m unittest test_batch_model
+```

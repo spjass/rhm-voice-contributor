@@ -19,7 +19,7 @@ import certifi
 
 from browser_login import login
 from resources_local import transferred
-from session import GenerationError, work
+from session import GenerationError, pipeline, work
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -90,7 +90,11 @@ class Connection(Jobs):
         transferred(len(req.data))
         try:
             with self.opener.open(req, timeout=30) as response:
-                limit = 5600000 if body.get("action") == "reference" else 8192
+                limit = (
+                    5600000
+                    if body.get("action") == "reference"
+                    else (65536 if body.get("action") == "claimWindow" else 8192)
+                )
                 raw = response.read(limit + 1)
                 transferred(len(raw))
                 if response.status != 200 or len(raw) > limit:
@@ -260,6 +264,7 @@ class _QueueSession:
         self.backoff = 5
         self.next_check = 0
         self.active = False
+        self.supports_window = False
         self.renderer = None
 
     def permitted(self) -> bool:
@@ -270,6 +275,7 @@ class _QueueSession:
             status = self.device.post(action="status")
             self.report(("progress", status))
             self.active = status["mode"] == "running"
+            self.supports_window = status.get("claimWindow") is True
             self.next_check = time.monotonic() + STATUS_INTERVAL
         return self.active and self.ready() and self.controls.allow()
 
@@ -305,13 +311,27 @@ class _QueueSession:
 
     def should_release(self):
         """Check whether the campaign or the user's pause rules require unloading."""
-        return not self.active or self.release_requested()
+        return not self.active or bool(self.release_requested and self.release_requested())
 
     def _attempt(self):
         """Fetch the verified reference once and work until stopped or interrupted."""
         if not self.reference.exists():
             audio = reference_audio(self.device.post(action="reference"))
             self.reference.write_bytes(audio)
+        if self.supports_window and self.controls is not None:
+            return pipeline(
+                self.permitted,
+                self.stop,
+                self.report,
+                self._window,
+                self.device.submit,
+                self.load_renderer,
+                self.controls,
+                self.should_release,
+                self.unload,
+                self.ready,
+            )
+        self.report(("parallel", 1))
         work(
             self.permitted,
             self.stop,
@@ -323,6 +343,12 @@ class _QueueSession:
             release_requested=self.should_release if self.release_requested else None,
             unload=self.unload,
         )
+
+    def _window(self):
+        """Fetch the server's fixed lease window without local resource data."""
+        jobs = self.device.post(action="claimWindow")["tasks"]
+        self.backoff = 5
+        return jobs
 
     def _retry_delay(self, error: Exception) -> int:
         """Return seconds to wait for this error, or propagate a terminal failure.

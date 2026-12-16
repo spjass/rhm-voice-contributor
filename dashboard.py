@@ -75,6 +75,8 @@ class Dashboard:
         self.seconds = 0
         self.active = 0
         self.count = 0
+        self.parallel = 1
+        self.speed = tk.StringVar(value="—")
         self.previous_work = 0
         self.last_data = {}
         self.session_start = None
@@ -115,6 +117,7 @@ class Dashboard:
         self.heading = tk.StringVar()
 
         self._profile_cards(frame)
+        self._parallel_options(frame)
         self._resource_sliders(frame)
         self._storage_footer(frame)
         self.paint_options()
@@ -160,6 +163,22 @@ class Dashboard:
             for event in ("<Configure>", "<FocusIn>", "<FocusOut>"):
                 card.bind(event, lambda e: self.paint_options())
 
+    def _parallel_options(self, frame):
+        """Offer discrete local batch ceilings alongside the resource profile."""
+        from resources_local import PARALLEL
+
+        row = tk.Frame(frame, bg=NAVY)
+        row.pack(fill="x", pady=(0, 5))
+        self._label(row, "Samanaikaiset äänitykset", size=14, bold=True).pack(side="left")
+        for size in PARALLEL:
+            ttk.Radiobutton(
+                row,
+                text=str(size) if size else "Auto",
+                value=size,
+                variable=self.fields["parallel"],
+                command=self.paint_options,
+            ).pack(side="left", padx=5)
+
     def _resource_sliders(self, frame):
         """Bind each draft resource key to one slider and its value label."""
         hints = {
@@ -169,6 +188,8 @@ class Dashboard:
             "disk": f"Vähintään {MIN_DISK_GB} Gt. Mukana ovat puhemalli, koeäänitteet, näyte ja historia.",
         }
         for key, (title, _lo, _hi, _) in OPTIONS.items():
+            if key == "parallel":
+                continue
             if key == "disk":
                 tk.Frame(frame, bg="#345268", height=1).pack(fill="x", pady=(2, 9))
                 self.space_label = self._label(frame, self.space, MINT, 13, True)
@@ -462,9 +483,13 @@ class Dashboard:
             )
         )
         info = self.controls.reason if self.session_start else ""
-        if self.session_start and not info:
-            elapsed = now - self.session_start
-            info = f"{int(elapsed // 3600)} h {int(elapsed % 3600 // 60)} min   ·   {self.count * 3600 / max(1, elapsed):.1f} ääntä/h"
+        if self.session_start:
+            elapsed = max(1, now - self.session_start)
+            self.speed.set(
+                f"{self.count * 3600 / elapsed:,.0f}".replace(",", " ") if self.count else "—"
+            )
+            if not self.controls.reason:
+                info = f"Ajo {int(elapsed // 3600)} h {int(elapsed % 3600 // 60)} min   ·   Viimeisin eräkoko {self.parallel}"
         self.reason.set(info)
         if self.seconds >= 10:
             self.flush()

@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from threading import Lock
 
 from client import endpoint
 from worker import Ended, Jobs
@@ -128,6 +129,7 @@ class Device(Jobs):
         self.vault = vault
         self.connect = connect
         self.clock = clock
+        self.request_lock = Lock()
         self.deadline = 0
         self.code = code
         self.access = None
@@ -169,6 +171,11 @@ class Device(Jobs):
 
     def post(self, **body):
         """Send action fields as keywords. Retry once after a 401 with renewed access."""
+        # Status and upload can overlap. Rotate credentials only once.
+        with self.request_lock:
+            return self._send(body)
+
+    def _send(self, body):
         if self.access is None or self.clock() >= self.deadline:
             self.renew()
         try:

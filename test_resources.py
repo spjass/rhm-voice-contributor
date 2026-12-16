@@ -77,6 +77,17 @@ class LocalTests(unittest.TestCase):
             c.save(dict(c.values, disk=50))
             self.assertEqual(Controls(data).values["disk"], 50)
 
+    def test_parallel_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            controls = Controls(Path(folder))
+            self.assertEqual(controls.values["parallel"], 0)
+            for size in (1, 2, 4, 8, 0):
+                controls.save(dict(controls.values, parallel=size))
+                self.assertEqual(Controls(Path(folder)).values["parallel"], size)
+            for invalid in (3, 7, 9, True):
+                with self.assertRaises(ValueError):
+                    controls.save(dict(controls.values, parallel=invalid))
+
     def test_gpu_target(self):
         with tempfile.TemporaryDirectory() as folder:
             c = Controls(Path(folder))

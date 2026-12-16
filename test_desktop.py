@@ -167,12 +167,19 @@ def load(reference,report,controls):
     os.write(1,b"native progress")
     controls.memory=lambda:123
     def render(job):
+        if isinstance(job,list):
+            return [render(item) for item in job]
         assert job["lease"]==job["id"]=="0"*64
         if job["text"]=="crash":
             os._exit(38)
         return [controls.values["cpu"] / 100, -0.5]*2400
     return render
 """)
+
+    def test_multiple_clips_in_isolated_process(self):
+        self.worker.start(self.root / "sample")
+        jobs = [dict(text=str(i), id="a" * 64, lease="b" * 64) for i in range(8)]
+        self.assertEqual([len(x) for x in self.worker.render(jobs)], [4800] * 8)
 
     def test_native_exit_during_load_is_recoverable(self):
         from session import GenerationError

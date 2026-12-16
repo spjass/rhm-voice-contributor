@@ -16,6 +16,138 @@ class ClientTests(unittest.TestCase):
             style="name",
         )
 
+    def test_pipeline_overlaps_upload_with_next_render(self):
+        from threading import Event
+        from types import SimpleNamespace
+
+        from session import pipeline
+
+        stop, uploading, rendering = Event(), Event(), Event()
+        source = [dict(self.job, id=f"{i:064x}") for i in range(8)]
+        sent = []
+        reports = []
+
+        def submit(job, pcm):
+            uploading.set()
+            self.assertTrue(rendering.wait(3))
+            sent.append(job)
+            if len(sent) == len(source):
+                stop.set()
+
+        def render(batch):
+            if batch[0] == source[2]:
+                rendering.set()
+                self.assertTrue(uploading.wait(3))
+            return [[0.2, -0.2] * 2400 for _ in batch]
+
+        def claim():
+            return [job for job in source if job not in sent]
+
+        pipeline(
+            lambda: True,
+            stop,
+            reports.append,
+            claim,
+            submit,
+            lambda: render,
+            SimpleNamespace(values={"parallel": 2}),
+            None,
+            None,
+            lambda: True,
+        )
+        self.assertEqual(sent, source)
+        self.assertEqual(reports.count("created"), 8)
+        self.assertEqual(reports.count("sent"), 8)
+
+    def test_tuning_backs_off_and_respects_manual_maximum(self):
+        from session import BatchSize
+
+        tuning = BatchSize()
+        for width, seconds in [(1, 1), (2, 1.1), (4, 4)]:
+            for _ in range(4):
+                self.assertEqual(tuning.choose({"parallel": 0}, 8), width)
+                tuning.observe([bytes(48000)] * width, seconds)
+        self.assertEqual(tuning.choose({"parallel": 0}, 8), 2)
+        self.assertEqual(tuning.choose({"parallel": 8}, 8), 8)
+        tuning.reduce(7)
+        self.assertEqual(tuning.choose({"parallel": 8}, 8), 4)
+
+    def test_bad_window_and_memory_retry(self):
+        from session import BatchSize, _checked_window, _render_batch
+
+        with self.assertRaises(ValueError):
+            _checked_window(lambda: [self.job, self.job])
+        tuning = BatchSize()
+        tuning.choose({"parallel": 4}, 8)
+
+        def oom(jobs):
+            raise MemoryError()
+
+        self.assertIsNone(_render_batch(oom, [self.job] * 4, tuning, lambda msg: None))
+        self.assertEqual(tuning.choose({"parallel": 4}, 8), 2)
+
+    def test_pipeline_discards_unsent_batch_after_stop(self):
+        from threading import Event
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from session import pipeline
+
+        stop = Event()
+        jobs = [dict(self.job, id=f"{i:064x}") for i in range(2)]
+
+        def render(batch):
+            stop.set()
+            return [[0.1, -0.1] * 2400] * 2
+
+        submit = Mock()
+        pipeline(
+            lambda: True,
+            stop,
+            Mock(),
+            lambda: jobs,
+            submit,
+            lambda: render,
+            SimpleNamespace(values={"parallel": 2}),
+            None,
+            None,
+            lambda: True,
+        )
+        submit.assert_not_called()
+
+    def test_batch_pause_unloads_before_upload(self):
+        from threading import Event
+        from types import SimpleNamespace
+
+        from session import pipeline
+
+        stop = Event()
+        events = []
+        jobs = [dict(self.job, id=f"{i:064x}") for i in range(2)]
+
+        def render(batch):
+            events.append("render")
+            return [[0.1, -0.1] * 2400] * 2
+
+        def submit(job, pcm):
+            events.append("send")
+            if len(events) == 4:
+                stop.set()
+
+        pipeline(
+            lambda: not events,
+            stop,
+            lambda label: None,
+            lambda: jobs,
+            submit,
+            lambda: render,
+            SimpleNamespace(values={"parallel": 2}),
+            lambda: True,
+            lambda: events.append("unload"),
+            lambda: False,
+        )
+        self.assertEqual(events, ["render", "unload", "send", "send"])
+
     def test_only_secure_servers_or_local_test(self):
         self.assertEqual(
             endpoint("https://voice.example/"), "https://voice.example/api/voice-contributor"

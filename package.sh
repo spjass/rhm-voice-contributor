@@ -30,7 +30,7 @@ mkdir "$src"
 cp "$app"/*.py "$app"/*.pyw "$app"/*.md "$app"/LICENSE \
   CONTRIBUTING.md pyproject.toml aanitalkoot.sh package.sh .gitignore build.py \
   setup.nsi voice.ico voice.svg windows.py tray.py Start.cmd Install.cmd Test.cmd \
-  sign_release.py test_updates.py test_client.py test_device.py test_desktop.py test_resources.py test_uninstall.py "$src/"
+  sign_release.py test_batch_model.py test_updates.py test_client.py test_device.py test_desktop.py test_resources.py test_uninstall.py "$src/"
 (
   cd "$stage"
   zip -qXr rhm-voice-contributor-source.zip rhm-voice-contributor

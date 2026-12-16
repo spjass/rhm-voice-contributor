@@ -60,6 +60,7 @@ class Contributor:
         self.created = tk.StringVar()
         self.sent = tk.StringVar()
         self.current = tk.StringVar()
+        self.speed = tk.StringVar(value="—")
         self.update_counts()
         self.ended = False
         self.book = ttk.Notebook(root)
@@ -90,12 +91,13 @@ class Contributor:
             bg="#10283c",
             fg="#72ecd4",
             font=("Segoe UI", 10, "bold"),
-        ).grid(row=0, column=0, columnspan=3, sticky="w")
+        ).grid(row=0, column=0, columnspan=4, sticky="w")
         for i, (label, var) in enumerate(
             [
                 ("Luotu yhteensä", self.created),
                 ("Tällä ajolla", self.current),
                 ("Lähetetty yhteensä", self.sent),
+                ("Äänitteitä/h", self.speed),
             ]
         ):
             header.columnconfigure(i, weight=1)
@@ -297,6 +299,8 @@ class Contributor:
         self.signout.grid_remove()
         self.dashboard.session_start = time.monotonic()
         self.dashboard.count = 0
+        self.dashboard.parallel = 1
+        self.speed.set("—")
         self.running = True
         self.stop.clear()
         self.paused.clear()
@@ -445,9 +449,12 @@ class Contributor:
             self.dashboard.queue.set(data)
         elif kind == "progress":
             self._update_progress(data)
+        elif kind == "parallel":
+            self.dashboard.parallel = data
         elif kind == "sample":
             try:
                 self.dashboard.sample(data)
+                self.speed.set(self.dashboard.speed.get())
             except sqlite3.Error:
                 self.dashboard.reason.set("Historiaa ei voitu tallentaa.")
 
