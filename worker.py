@@ -21,6 +21,9 @@ from browser_login import login
 from resources_local import transferred
 from session import GenerationError, pipeline, work
 
+# The signed worker is updated in place while updates.BASE belongs to the original installer.
+CLIENT_VERSION = "1.1.1"
+
 
 class NoRedirect(HTTPRedirectHandler):
     """Keep bearer credentials on the original endpoint."""
@@ -74,7 +77,7 @@ class Connection(Jobs):
         """Bind url and token to this transport. Never log the request headers."""
         self.url = url
         self.opener = build_opener(NoRedirect(), HTTPSHandler(context=secure_context()))
-        self.opener.addheaders = [("User-Agent", "RHM-Aanitalkoot/1.0")]
+        self.opener.addheaders = [("User-Agent", f"RHM-Aanitalkoot/{CLIENT_VERSION}")]
         self.headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
 
     def post(self, **body):
@@ -101,6 +104,10 @@ class Connection(Jobs):
                     raise ValueError("Invalid response")
                 return json.loads(raw)
         except HTTPError as exc:
+            if exc.code == 412:
+                raise UpdateRequired(
+                    "Jatkaminen vaatii päivityksen. Avaa Päivitykset ja valitse Päivitä nyt."
+                ) from exc
             if exc.code == 410:
                 raise Ended from exc
             if exc.code in (401, 403) and exc.headers.get_content_type() != "application/json":
@@ -120,6 +127,10 @@ class SetupError(Exception):
     """Carry a message suitable for display when user action is required."""
 
     pass
+
+
+class UpdateRequired(SetupError):
+    """The coordinator no longer issues work to this release."""
 
 
 def authorize(url, vault, stop, report, browser=webbrowser.open, connect=Connection):
@@ -243,6 +254,14 @@ def _connect(url, vault, stop, report, auto_retry):
     raise Stopped
 
 
+def _rate_delay(error: HTTPError) -> int:
+    """Read whole seconds from the coordinator, allowing for older servers."""
+    value = error.headers.get("Retry-After", "") if error.headers else ""
+    if value.isascii() and value.isdigit() and len(value) <= 2:
+        return max(1, min(int(value), MAX_BACKOFF))
+    return MAX_BACKOFF
+
+
 class _QueueSession:
     """Coordinate one authenticated run across pauses and recoverable failures."""
 
@@ -264,24 +283,48 @@ class _QueueSession:
         self.backoff = 5
         self.next_check = 0
         self.active = False
+        self.match_pause = False
         self.supports_window = False
         self.renderer = None
+
+    def _request(self, operation, *args, **kwargs):
+        """Retry one explicitly refused request without losing the batch or renderer.
+
+        A 429 precedes acceptance. Do not replay ambiguous uploads after timeouts.
+        A second refusal goes through the normal session backoff.
+        """
+        try:
+            return operation(*args, **kwargs)
+        except HTTPError as error:
+            if error.code != 429 or not self.auto_retry:
+                raise
+            delay = _rate_delay(error)
+            error.close()
+        self.report(f"Pyyntöraja täyttyi (HTTP 429). Jatketaan {delay} sekunnin kuluttua.")
+        if self.stop.wait(delay):
+            raise Stopped
+        return operation(*args, **kwargs)
+
+    def submit(self, job, pcm):
+        """Keep the original audio and lease while waiting for upload capacity."""
+        self._request(self.device.submit, job, pcm)
 
     def permitted(self) -> bool:
         """Refresh campaign state when due, then check local readiness and limits."""
         if self.controls is None:
             return self.ready()
         if time.monotonic() >= self.next_check:
-            status = self.device.post(action="status")
+            status = self._request(self.device.post, action="status")
             self.report(("progress", status))
             self.active = status["mode"] == "running"
+            self.match_pause = status.get("pauseReason") == "match"
             self.supports_window = status.get("claimWindow") is True
             self.next_check = time.monotonic() + STATUS_INTERVAL
         return self.active and self.ready() and self.controls.allow()
 
     def claim(self):
         """Reset network backoff after a successful claim, even for an empty queue."""
-        task = self.device.claim()
+        task = self._request(self.device.claim)
         self.backoff = 5
         return task
 
@@ -313,10 +356,18 @@ class _QueueSession:
         """Check whether the campaign or the user's pause rules require unloading."""
         return not self.active or bool(self.release_requested and self.release_requested())
 
+    def pause_message(self):
+        """Keep the live match explanation visible while the queue is paused."""
+        if self.match_pause:
+            return "Äänitalkoot ovat tauolla ottelun ajan. Ajo jatkuu automaattisesti."
+        if not self.active:
+            return "Äänitalkoot ovat tauolla."
+        return "Tauolla. Odotetaan ajoehtojen täyttymistä."
+
     def _attempt(self):
         """Fetch the verified reference once and work until stopped or interrupted."""
         if not self.reference.exists():
-            audio = reference_audio(self.device.post(action="reference"))
+            audio = reference_audio(self._request(self.device.post, action="reference"))
             self.reference.write_bytes(audio)
         if self.supports_window and self.controls is not None:
             return pipeline(
@@ -324,12 +375,14 @@ class _QueueSession:
                 self.stop,
                 self.report,
                 self._window,
-                self.device.submit,
+                self.submit,
                 self.load_renderer,
                 self.controls,
                 self.should_release,
                 self.unload,
                 self.ready,
+                restart_model=self.auto_retry,
+                pause_message=self.pause_message,
             )
         self.report(("parallel", 1))
         work(
@@ -337,7 +390,7 @@ class _QueueSession:
             self.stop,
             self.report,
             self.claim,
-            self.device.submit,
+            self.submit,
             self.load_renderer,
             monitor=self.controls is not None,
             release_requested=self.should_release if self.release_requested else None,
@@ -346,7 +399,7 @@ class _QueueSession:
 
     def _window(self):
         """Fetch the server's fixed lease window without local resource data."""
-        jobs = self.device.post(action="claimWindow")["tasks"]
+        jobs = self._request(self.device.post, action="claimWindow")["tasks"]
         self.backoff = 5
         return jobs
 
@@ -371,6 +424,10 @@ class _QueueSession:
             self.next_check = 0
             return 2
         if not self.auto_retry:
+            if isinstance(error, HTTPError) and error.code == 429:
+                raise SetupError(
+                    f"Pyyntöraja täyttyi (HTTP 429). Kokeile uudelleen {_rate_delay(error)} sekunnin kuluttua."
+                ) from error
             raise error
         if isinstance(error, HTTPError):
             if error.code == 409:
@@ -379,7 +436,11 @@ class _QueueSession:
             if error.code not in TRANSIENT_HTTP:
                 raise error
             if error.code == 429:
-                self.backoff = MAX_BACKOFF
+                delay = _rate_delay(error)
+                self.report(
+                    f"Pyyntöraja täyttyi (HTTP 429). Uusi yritys {delay} sekunnin kuluttua."
+                )
+                return delay
         delay = self.backoff
         self.backoff = min(delay * 2, MAX_BACKOFF)
         self.report(f"Palvelu ei vastaa. Yritetään uudelleen {delay} sekunnin kuluttua.")
@@ -390,11 +451,7 @@ class _QueueSession:
         while not self.stop.is_set():
             try:
                 if not self.permitted():
-                    self.report(
-                        "Tauolla. Odotetaan ajoehtojen täyttymistä."
-                        if self.active
-                        else "Äänitalkoot ovat tauolla."
-                    )
+                    self.report(self.pause_message())
                     self.stop.wait(1)
                     continue
                 try:

@@ -416,3 +416,58 @@ class ClientTests(unittest.TestCase):
                 release_cache()
             getattr(torch, backend).synchronize.assert_called_once()
             getattr(torch, backend).empty_cache.assert_called_once()
+
+
+class RestartTests(unittest.TestCase):
+    def test_failed_process_is_replaced_before_smaller_batch_and_preserves_reason(self):
+        from threading import Event
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from session import ModelProcessError, pipeline
+
+        stop = Event()
+        stop.wait = Mock(return_value=False)
+        jobs = [
+            dict(
+                lease="b" * 64,
+                text="Kokolle.",
+                form="pass",
+                lang="fi",
+                steps=8,
+                style="name",
+                take=1,
+                id=f"{i:064x}",
+            )
+            for i in range(8)
+        ]
+        failed = Mock(side_effect=ModelProcessError("Puheen tuottaminen · GPU-muisti ei riitä"))
+        widths = []
+
+        def recovered(batch):
+            widths.append(len(batch))
+            stop.set()
+            return [[0.1, -0.1] * 2400] * len(batch)
+
+        load = Mock(side_effect=[failed, recovered])
+        unload = Mock()
+        messages = []
+        pipeline(
+            lambda: True,
+            stop,
+            messages.append,
+            lambda: jobs,
+            Mock(),
+            load,
+            SimpleNamespace(values={"parallel": 8}),
+            None,
+            unload,
+            lambda: True,
+            restart_model=True,
+        )
+        self.assertEqual(widths, [4])
+        self.assertEqual(load.call_count, 2)
+        failed.assert_called_once()
+        unload.assert_called_once()
+        stop.wait.assert_called_once_with(5)
+        self.assertIn("GPU-muisti ei riitä", str(messages))

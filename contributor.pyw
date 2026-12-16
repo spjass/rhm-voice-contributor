@@ -5,6 +5,7 @@ import sqlite3
 import sys
 import time
 import tkinter as tk
+import webbrowser
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
@@ -174,8 +175,23 @@ class Contributor:
         else:
             self.hide_button.configure(text="Pienennä", command=self.root.iconify, state="normal")
             self.hide_button.pack(side="left")
-        self.signout = ttk.Button(pane, text="Kirjaudu ulos", command=self.sign_out)
-        self.signout.grid(row=10, column=0, columnspan=3, sticky="w")
+        account = ttk.Frame(pane)
+        account.grid(row=10, column=0, columnspan=3, sticky="w")
+        ttk.Button(account, text="Hallitse laitteita", command=self.manage_devices).grid(
+            row=0, column=0, padx=(0, 8)
+        )
+        self.signout = ttk.Button(account, text="Kirjaudu ulos", command=self.sign_out)
+        self.signout.grid(row=0, column=1)
+
+    def manage_devices(self):
+        """Open account management without a pairing callback or desktop credentials."""
+        url = SERVER + "/voice-contributor"
+        try:
+            if webbrowser.open(url):
+                return
+        except (OSError, webbrowser.Error):
+            pass
+        self.status.set(f"Avaa selaimessa {url}")
 
     def check_campaign(self):
         """Poll public availability once per minute without blocking Tk."""
@@ -338,7 +354,7 @@ class Contributor:
         read Tk variables from this thread.
         """
         try:
-            from worker import SetupError, run
+            from worker import SetupError, UpdateRequired, run
 
             def ready():
                 """Combine the stop flag with manual pause, inactivity and power rules."""
@@ -364,6 +380,8 @@ class Contributor:
                 release_requested=release_requested if release_gpu else None,
                 auto_retry=auto_retry,
             )
+        except UpdateRequired as exc:
+            self.events.put(("update_required", str(exc)))
         except SetupError as exc:
             self.events.put(str(exc))
         except PermissionError:
@@ -423,12 +441,16 @@ class Contributor:
         if data.get("mode") == "ended":
             self.finish_campaign()
             return
+        if data.get("mode") == "paused":
+            self.status.set(
+                "Äänitalkoot ovat tauolla ottelun ajan."
+                if data.get("pauseReason") == "match"
+                else "Äänitalkoot ovat tauolla."
+            )
         if "total" not in data:
-            if self.running:
-                return
-            self.dashboard.queue.set("Yhteinen jonotilanne näkyy kirjautumisen jälkeen.")
-            if data.get("mode") == "paused":
-                self.status.set("Äänitalkoot ovat tauolla.")
+            # During matches the coordinator skips the expensive queue count.
+            if not self.running:
+                self.dashboard.queue.set("Yhteinen jonotilanne näkyy kirjautumisen jälkeen.")
             return
         try:
             pct, text = progress(data)
@@ -436,8 +458,6 @@ class Contributor:
             self.dashboard.queue.set(text)
             if data.get("username"):
                 self.dashboard.user.set("Kirjautunut · " + str(data["username"]))
-            if data["mode"] == "paused":
-                self.status.set("Äänitalkoot ovat tauolla.")
         except (KeyError, ValueError, TypeError):
             self.dashboard.queue.set("Jonotilanne ei ole saatavilla.")
 
@@ -445,6 +465,11 @@ class Contributor:
         """Route a tagged update by kind and keep its data on the Tk thread."""
         if kind == "update":
             self.updates.receive(*data)
+        elif kind == "update_required":
+            self.status.set(data)
+            self.book.select(self.updates.frame)
+            if self.updates.current:
+                self.updates.check()
         elif kind == "availability_error" and not self.running:
             self.dashboard.queue.set(data)
         elif kind == "progress":

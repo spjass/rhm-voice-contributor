@@ -16,7 +16,7 @@ from threading import Thread
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from session import GenerationError
+from session import GenerationError, ModelProcessError
 
 
 class LastInput(ctypes.Structure):
@@ -117,10 +117,10 @@ def _serve(send):
         jobs = packet["job"]
         try:
             samples = render(jobs)
-        except (MemoryError, RuntimeError, ValueError):
+        except (MemoryError, RuntimeError, ValueError) as error:
             if not isinstance(jobs, list):
                 raise
-            send({"reduce": True, "memory": controls.memory()})
+            send({"reduce": _failure(error), "memory": controls.memory()})
             continue
         clips = samples if isinstance(jobs, list) else [samples]
         encoded = []
@@ -210,8 +210,10 @@ class ModelProcess:
         try:
             code = self.process.wait(timeout=1)
         except subprocess.TimeoutExpired:
-            return GenerationError(f"{self.phase} · malliprosessin yhteys katkesi")
-        return GenerationError(f"{self.phase} · 0x{code & 0xFFFFFFFF:08X}")
+            return ModelProcessError(f"{self.phase} · malliprosessin yhteys katkesi")
+        if code == 0:
+            return ModelProcessError(f"{self.phase} · malliprosessi sulkeutui ilman vastausta")
+        return ModelProcessError(f"{self.phase} · 0x{code & 0xFFFFFFFF:08X}")
 
     def _request(self, packet):
         """Apply the current limits and wait interruptibly for this single reply."""
@@ -231,7 +233,7 @@ class ModelProcess:
                 raise self._exited()
             reply = json.loads(line)
             if "error" in reply:
-                raise GenerationError(self.phase + " · " + reply["error"])
+                raise ModelProcessError(self.phase + " · " + reply["error"])
             if "phase" not in reply:
                 self.allocated = reply["memory"]
                 return reply
@@ -240,7 +242,7 @@ class ModelProcess:
             self.controls.name = reply["name"]
             self.phase = reply["phase"]
             self.report(self.phase)
-        raise GenerationError(
+        raise ModelProcessError(
             self.phase + " · keskeytetty" if self.stop.is_set() else self.phase + " · aikakatkaisu"
         )
 
@@ -252,7 +254,7 @@ class ModelProcess:
         clean = [dict(item, id="0" * 64, lease="0" * 64) for item in jobs]
         result = self._request({"job": clean if batch else clean[0]})
         if result.get("reduce"):
-            raise MemoryError("Pienennä eräkokoa")
+            raise GenerationError(self.phase + " · " + result["reduce"])
         if len(result["audio"]) != len(jobs):
             raise GenerationError("Virheellinen eräkoko")
         clips = [array("f", base64.b64decode(raw, validate=True)) for raw in result["audio"]]

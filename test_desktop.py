@@ -12,6 +12,23 @@ from synthesis import accelerator
 
 
 class DesktopTests(unittest.TestCase):
+    def test_manage_devices_opens_plain_account_url_without_pairing(self):
+        import runpy
+        from pathlib import Path
+
+        contributor = runpy.run_path(str(Path(__file__).with_name("contributor.pyw")))[
+            "Contributor"
+        ]
+        app = Mock()
+        url = "https://retrohockeymanager.net/voice-contributor"
+        with patch("webbrowser.open", return_value=True) as launch:
+            contributor.manage_devices(app)
+            launch.assert_called_once_with(url)
+            app.status.set.assert_not_called()
+            launch.return_value = False
+            contributor.manage_devices(app)
+            app.status.set.assert_called_once_with(f"Avaa selaimessa {url}")
+
     def test_streamed_weights(self):
         header = (
             json.dumps(

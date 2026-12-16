@@ -11,6 +11,10 @@ class GenerationError(Exception):
     """Only raised for a failed model operation or unusable generated audio."""
 
 
+class ModelProcessError(GenerationError):
+    """The isolated renderer must be replaced before accepting another request."""
+
+
 def _claim_job(claim, stop, ready, monitor, report):
     """Return a validated job if still ready, or wait up to a minute on an empty queue."""
     job = claim()
@@ -189,11 +193,15 @@ def _render_batch(render, jobs, tuning, report):
         if len(samples) != len(jobs):
             raise GenerationError("Virheellinen eräkoko")
         return [encode_pcm(row) for row in samples]
+    except ModelProcessError:
+        # Never retry through a dead pipe and mask the original diagnostic.
+        raise
     except (MemoryError, RuntimeError, ValueError, ArithmeticError, GenerationError) as error:
         # Retry the same leases at a smaller width after leaving this exception
         # scope so native allocations are no longer held by the traceback.
         tuning.reduce(len(jobs))
-        report(f"Pienennetään eräkokoa · {tuning.ceiling} ({type(error).__name__})")
+        reason = str(error) if isinstance(error, GenerationError) else type(error).__name__
+        report(f"Pienennetään eräkokoa · {tuning.ceiling} ({reason})")
     return None
 
 
@@ -260,8 +268,54 @@ def _produce(jobs, controls, tuning, render, report):
     return batch, audio
 
 
+class _BatchRenderer:
+    """Keep local batch tuning across restarts without reusing a closed pipe."""
+
+    def __init__(self, controls, stop, report, unload, restart_model):
+        self.controls = controls
+        self.stop = stop
+        self.report = report
+        self.unload = unload
+        self.restart_model = restart_model
+        self.restarted = False
+        self.tuning = BatchSize()
+        self.render = None
+
+    def produce(self, jobs):
+        """Allow one quick recovery per successful batch, then use session backoff."""
+        try:
+            batch, audio = _produce(jobs, self.controls, self.tuning, self.render, self.report)
+        except ModelProcessError as error:
+            if not self.restart_model or self.restarted or self.stop.is_set():
+                raise
+            self.restarted = True
+            self.render = None
+            self.unload()
+            width = self.tuning.choose(self.controls.values, jobs[0]["steps"])
+            if width > 1:
+                self.tuning.reduce(width)
+            self.report(f"{error}. Käynnistetään puhemalli uudelleen 5 sekunnin kuluttua.")
+            self.stop.wait(5)
+            return [], None
+        if audio:
+            self.restarted = False
+        return batch, audio
+
+
 def pipeline(
-    ready, stop, report, claim, submit, load, controls, release_requested, unload, local_ready
+    ready,
+    stop,
+    report,
+    claim,
+    submit,
+    load,
+    controls,
+    release_requested,
+    unload,
+    local_ready,
+    *,
+    restart_model=False,
+    pause_message=None,
 ):
     """Overlap a bounded upload/refill with GPU work. One thread owns the model.
 
@@ -269,13 +323,11 @@ def pipeline(
     uploader checks only local_ready to avoid racing campaign state changes.
     Pause drains completed takes and discards prefetched leases locally.
     """
-    tuning = BatchSize()
-    render = None
+    renderer = _BatchRenderer(controls, stop, report, unload, restart_model)
 
     def release():
-        nonlocal render
-        if render is not None and release_requested and release_requested():
-            render = None
+        if renderer.render is not None and release_requested and release_requested():
+            renderer.render = None
             unload()
             report("Tauolla. Puhemalli poistettu GPU-muistista.")
 
@@ -286,17 +338,21 @@ def pipeline(
                 release()
                 transfers.sync()
                 transfers.jobs = []
-                report("Tauolla. Odotetaan ajoehtojen täyttymistä.")
+                report(
+                    pause_message()
+                    if pause_message
+                    else "Tauolla. Odotetaan ajoehtojen täyttymistä."
+                )
                 _wait_while_paused(stop, ready, release)
                 continue
             jobs = transfers.next_jobs(ready)
             if not jobs or not ready():
                 continue
-            if render is None:
-                render = _load_renderer(load)
+            if renderer.render is None:
+                renderer.render = _load_renderer(load)
                 if not ready():
                     continue
-            batch, audio = _produce(jobs, controls, tuning, render, report)
+            batch, audio = renderer.produce(jobs)
             release()
             if audio and not stop.is_set():
                 transfers.enqueue(batch, audio)

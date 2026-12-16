@@ -223,6 +223,7 @@ class CampaignTests(unittest.TestCase):
     def test_https_verifies_server_even_without_system_roots(self):
         import ssl
 
+        from updates import BASE
         from worker import Connection, secure_context
 
         with patch.dict("os.environ", SSL_CERT_FILE="/missing", SSL_CERT_DIR="/missing"):
@@ -233,7 +234,7 @@ class CampaignTests(unittest.TestCase):
             self.assertGreater(ctx.cert_store_stats()["x509_ca"], 0)
         self.assertEqual(
             Connection("https://game.test", "0" * 64).opener.addheaders,
-            [("User-Agent", "RHM-Aanitalkoot/1.0")],
+            [("User-Agent", f"RHM-Aanitalkoot/{BASE}")],
         )
 
     def test_availability_errors_are_distinct(self):

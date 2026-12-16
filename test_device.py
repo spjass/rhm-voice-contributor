@@ -326,3 +326,97 @@ class CoordinatorRetryTests(unittest.TestCase):
         self.assertEqual(session.next_check, 0)
         with self.assertRaises(HTTPError):
             session._retry_delay(failure(503))
+
+    def test_throttled_batch_retries_only_the_refused_upload(self):
+        from threading import Event
+        from urllib.error import HTTPError
+
+        from worker import SetupError, Stopped, _QueueSession
+
+        stop = Event()
+        device = Mock()
+        report = Mock()
+        session = _QueueSession(
+            device,
+            None,
+            ready=Mock(),
+            stop=stop,
+            report=report,
+            controls=None,
+            release_requested=None,
+            auto_retry=True,
+        )
+
+        def limited():
+            return HTTPError(URL, 429, "", {"Retry-After": "7"}, None)
+
+        device.submit.side_effect = [None, None, limited(), None] + [None] * 5
+        stop.wait = Mock(return_value=False)
+        for i in range(8):
+            session.submit(i, bytes([i]))
+        self.assertEqual(
+            [call.args for call in device.submit.call_args_list],
+            [(i, bytes([i])) for i in (0, 1, 2, 2, 3, 4, 5, 6, 7)],
+        )
+        stop.wait.assert_called_once_with(7)
+        self.assertIn("429", report.call_args.args[0])
+        device.post.side_effect = limited()
+        stop.wait.return_value = True
+        with self.assertRaises(Stopped):
+            session._window()
+        device.post.assert_called_once_with(action="claimWindow")
+        session.auto_retry = False
+        with self.assertRaises(HTTPError):
+            session._window()
+        self.assertEqual(stop.wait.call_count, 2)
+        with self.assertRaisesRegex(SetupError, "429.*7 sekunnin"):
+            session._retry_delay(limited())
+
+    def test_required_update_is_not_a_network_retry_or_a_logout(self):
+        from urllib.error import HTTPError
+
+        from worker import Connection, UpdateRequired
+
+        connection = Connection(URL, ACCESS)
+        connection.opener = Mock()
+        connection.opener.open.side_effect = HTTPError(URL, 412, "", {}, None)
+        with self.assertRaisesRegex(UpdateRequired, "Päivitä nyt"):
+            connection.post(action="claimWindow")
+        connection.opener.open.assert_called_once()
+
+    def test_match_pause_resumes_without_error_retry_and_respects_local_pause(self):
+        from threading import Event
+
+        from worker import _QueueSession
+
+        device = Mock()
+        controls = Mock()
+        controls.allow.return_value = True
+        ready = Mock(return_value=True)
+        session = _QueueSession(
+            device,
+            None,
+            ready=ready,
+            stop=Event(),
+            report=Mock(),
+            controls=controls,
+            release_requested=None,
+            auto_retry=False,
+        )
+        device.post.side_effect = [
+            {"mode": "running", "claimWindow": True},
+            {"mode": "paused", "pauseReason": "match", "claimWindow": True},
+            {"mode": "running", "claimWindow": True},
+        ]
+        self.assertTrue(session.permitted())
+        session.next_check = 0
+        self.assertFalse(session.permitted())
+        self.assertTrue(session.should_release())
+        self.assertIn("ottelun", session.pause_message())
+        ready.return_value = False
+        session.next_check = 0
+        self.assertFalse(session.permitted())
+        self.assertNotIn("ottelun", session.pause_message())
+        ready.return_value = True
+        self.assertTrue(session.permitted())
+        self.assertEqual(device.post.call_count, 3)

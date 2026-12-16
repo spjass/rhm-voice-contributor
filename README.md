@@ -32,9 +32,13 @@ Sovellus tarkistaa käynnistyessään GitHubista, onko uudempi versio saatavilla
 
 Sovellus tarkistaa julkaisun Ed25519-allekirjoituksen, lataa vain muuttuneet ohjelmatiedostot ja tarkistaa niiden SHA-256-tiivisteet. Ohjelma avautuu päivityksen jälkeen uudelleen. Äänitys alkaa vasta painamalla **Hyväksy ja käynnistä**. Kirjautuminen, tallennetut resurssirajat, historia ja puhemalli säilyvät.
 
-Jos tarkistus tai lataus epäonnistuu, voit jatkaa nykyisen version käyttöä. Jos uusi versio ei saa ikkunaa käyntiin 45 sekunnissa, käynnistin palauttaa aiemman version. Sama epäonnistunut versio vaatii käsin tehdyn uuden yrityksen. Versiot ja päivitysvalinta ovat asennuskansion hakemistossa `.aanitalkoot-updates`, jonka sovelluksen poisto siivoaa.
+Jos palvelin vaatii uudemman version, vanhalla versiolla ei voi hakea uusia tehtäviä. Automaattiasennuksen voi edelleen poistaa käytöstä. Valitse silloin **Päivitykset → Tarkista päivitykset → Päivitä nyt**. Versiot 1.1.0 ja sitä vanhemmat saattavat näyttää yleisen yhteysvirheen. Jos päivitys ei onnistu, asenna uusin paketti. Jos uusi versio ei saa ikkunaa käyntiin 45 sekunnissa, käynnistin palauttaa aiemman version. Sama epäonnistunut versio vaatii käsin tehdyn uuden yrityksen. Versiot ja päivitysvalinta ovat asennuskansion hakemistossa `.aanitalkoot-updates`, jonka sovelluksen poisto siivoaa.
 
 Sisäiset päivitykset koskevat asennuspaketista käynnistettyä sovellusta. Käynnistimen, Python-ympäristön, mallin tai itse päivitysmekanismin muutokset voivat vaatia uuden asennuspaketin. Lähdekoodista käynnistetty versio päivitetään käsin.
+
+## Hallitse laitteita
+
+Valitse työpöytäsovelluksesta **Hallitse laitteita** tai pelistä **Asetukset → Äänitalkoot → Hallitse laitteita**. [Laitehallinta](https://retrohockeymanager.net/voice-contributor) avautuu selaimeen. Kirjaudu samalla RHM-tilillä kuin sovelluksessa. Voit katkaista yksittäisen laitteen yhteyden. Sivun avaaminen ei yhdistä uutta laitetta.
 
 ## Käynnistä yhdellä painalluksella
 
@@ -42,7 +46,7 @@ Avaa Äänitalkoot ja valitse **Hyväksy ja käynnistä**. Pelkkä sovelluksen a
 
 **Aiemman testiversion käyttäjä** — Kirjaudu vanhasta versiosta ulos ennen päivitystä, jos se on vielä käytössä. Tuotantoversio pyytää uuden kirjautumisen. Vanhaa avainta ei lähetetä tuotantoon. Uusi kirjautuminen korvaa sen paikallisesti.
 
-**Yritä automaattisesti uudelleen, jos generointi keskeytyy** on pois päältä aina sovelluksen avautuessa. Äänitys alkaa vasta painamalla **Hyväksy ja käynnistä**. Kun valitset uudelleenyrityksen, tilapäisen synteesivirheen jälkeen sovellus odottaa minuutin, tarkistaa ajoehdot ja hakee tehtävän uudelleen. Yhteyskatkoissa odotus on 5–60 sekuntia. Valinnan poistaminen lopettaa ajon virheeseen. Tyhjän jonon odotus jatkuu kummallakin asetuksella. Tauko, Lopeta, käyttöoikeuden menetys ja talkoiden päättäminen estävät automaattisen jatkamisen. Suljettu tai kaatunut sovellus täytyy avata itse.
+**Yritä automaattisesti uudelleen, jos generointi keskeytyy** on pois päältä aina sovelluksen avautuessa. Äänitys alkaa vasta painamalla **Hyväksy ja käynnistä**. Kun valitset uudelleenyrityksen, tilapäisen synteesivirheen jälkeen sovellus odottaa minuutin, tarkistaa ajoehdot ja hakee tehtävän uudelleen. Yhteyskatkoissa odotus on 5–60 sekuntia. Jos tilin tai verkon yhteinen pyyntöraja täyttyy (HTTP 429), automaattinen uudelleenyritys säilyttää erän ja mallin muistissa ensimmäisen odotuksen ajan ja yrittää samaa pyyntöä uudelleen. Palvelin ilmoittaa odotusajan. Jos aika puuttuu, sovellus odottaa minuutin. Valinnan poistaminen lopettaa ajon virheeseen. Tyhjän jonon odotus jatkuu kummallakin asetuksella. Tauko, Lopeta, käyttöoikeuden menetys ja talkoiden päättäminen estävät automaattisen jatkamisen. Suljettu tai kaatunut sovellus täytyy avata itse.
 
 Ensimmäisellä kerralla kirjaudu selaimessa RHM-käyttäjätunnuksella ja salasanalla. Jos olet jo kirjautunut, vahvista tili. Kutsukoodia ei tarvita. Selaimen on oltava samalla koneella ja sallittava paluu paikalliseen osoitteeseen 127.0.0.1. Jos käytät vain kertakirjautumista, kirjaudu ensin peliin oletusselaimessa. Sovellus jatkaa automaattisesti.
 
@@ -115,6 +119,10 @@ Radeon edellyttää Windows 11:tä ja [AMD:n tukemaa laitetta](https://rocm.docs
 ## Osallistuminen
 
 Äänitalkoot tuottaa Retro Hockey Managerin selostusta. Osallistuminen on vapaaehtoista. Näytönohjaimen käyttö voi kasvattaa sähkölaskua, lämmittää konetta ja hidastaa muita sovelluksia. Käytä omaa konettasi tai pyydä koneen omistajalta lupa.
+
+Versiosta 1.1.1 alkaen Windows näyttää malliprosessin ilmoittaman virheen. Kun automaattinen uudelleenyritys on valittu, sovellus käynnistää kesken generoinnin sulkeutuneen malliprosessin uudelleen viiden sekunnin kuluttua ja pienentää usean äänitteen erää. Jos virhe toistuu heti, seuraava yritys odottaa minuutin.
+
+Palvelin tauottaa äänitykset viisi minuuttia ennen kokoonpanojen lukitusta. Käynnissä ollut ajo jatkuu automaattisesti viisi minuuttia viimeisen ottelun päättymisen jälkeen, kun muutkin ajoehdot täyttyvät. Ottelutauko toimii myös ilman virheiden automaattista uudelleenyritystä.
 
 ### Samanaikaiset äänitykset (1.1.0)
 
