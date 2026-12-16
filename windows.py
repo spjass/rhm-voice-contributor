@@ -2,6 +2,7 @@
 
 import base64
 import ctypes
+import hashlib
 import json
 import os
 import subprocess
@@ -10,13 +11,71 @@ import time
 from array import array
 from ctypes import wintypes
 from pathlib import Path
-from queue import Empty, Queue
-from threading import Thread
+from queue import Empty, Full, Queue
+from threading import Event, Thread
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from client import BATCH_SIZES
 from session import GenerationError, ModelProcessError
+
+
+class GpuEngines:
+    """Sample the busiest Windows GPU engine belonging to the isolated model process."""
+
+    def __init__(self):
+        """Keep two counter samples on the same thread for rate calculations."""
+        self.pid = None
+        self.query = None
+        self.counter = None
+
+    def close(self):
+        """Release native counters when the model stops or gets a new PID."""
+        if self.query is not None:
+            try:
+                self.pdh.CloseQuery(self.query)
+            except self.pdh.error:
+                pass
+            self.query = self.counter = self.pid = None
+
+    def sample(self, pid):
+        """Return no reading while sampling warms up or Windows lacks GPU counters."""
+        if pid != self.pid:
+            self.close()
+        if pid is None:
+            return {}
+        try:
+            import win32pdh as pdh
+        except ImportError:
+            return {}
+        try:
+            first = self.query is None
+            if first:
+                self.pdh = pdh
+                self.pid = pid
+                self.query = pdh.OpenQuery()
+                self.counter = pdh.AddEnglishCounter(
+                    self.query, r"\GPU Engine(*)\Utilization Percentage"
+                )
+            pdh.CollectQueryData(self.query)
+            if first:
+                return {}
+            readings = pdh.GetFormattedCounterArray(self.counter, pdh.PDH_FMT_DOUBLE)
+        except (pdh.error, OSError, AttributeError):
+            self.close()
+            return {}
+        # Independent GPU engines can overlap. Adding percentages overstates usage.
+        prefix = f"pid_{pid}_"
+        peak = max(
+            (
+                value
+                for key, value in readings.items()
+                if key.lower().startswith(prefix) and 0 <= value <= 100
+            ),
+            default=None,
+        )
+        return {} if peak is None else {"gpu": peak}
 
 
 class LastInput(ctypes.Structure):
@@ -123,13 +182,19 @@ def _serve(send):
             send({"reduce": _failure(error), "memory": controls.memory()})
             continue
         clips = samples if isinstance(jobs, list) else [samples]
-        encoded = []
+        # Stream one bounded frame per clip. The parent only accepts a complete batch.
         for clip in clips:
+            if clip is None:
+                send({"clip": None})
+                continue
             if not 4800 <= len(clip) <= 480000:
-                raise ValueError("Invalid sample count")
-            raw = array("f", clip).tobytes()
-            encoded.append(base64.b64encode(raw).decode("ascii"))
-        send({"audio": encoded, "memory": controls.memory()})
+                # Preserve the row position without transmitting an oversized buffer.
+                send({"clip": ""})
+                continue
+            raw = clip if isinstance(clip, array) else array("f", clip)
+            send({"clip": base64.b64encode(raw).decode("ascii")})
+        send({"count": len(clips), "memory": controls.memory()})
+        del samples, clips
 
 
 def _child():
@@ -159,6 +224,7 @@ class ModelProcess:
         self.phase = "Malliprosessin käynnistys"
         self.process = None
         self.messages = Queue(maxsize=10)
+        self.closed = Event()
         self.allocated = 0
 
     def start(self, reference):
@@ -191,19 +257,28 @@ class ModelProcess:
         except psutil.Error:
             pass
 
+    def _deliver(self, line):
+        """Release a blocked pipe reader when the user stops a large transfer."""
+        while not self.closed.is_set():
+            try:
+                self.messages.put(line, timeout=0.2)
+                return True
+            except Full:
+                continue
+        return False
+
     def _read(self, stream):
         """Keep blocking Windows pipe reads off the thread that handles Stop."""
         try:
             with stream:
-                # Up to eight clips of 20 s at 24 kHz as base64 float32 plus the JSON envelope.
-                for line in iter(lambda: stream.readline(8 * 2_600_000), b""):
-                    if not line.endswith(b"\n"):
+                # One clip of up to 20 s at 24 kHz as base64 float32 plus the JSON envelope.
+                for line in iter(lambda: stream.readline(2_600_000), b""):
+                    if not line.endswith(b"\n") or not self._deliver(line):
                         break
-                    self.messages.put(line)
         except OSError:
             pass
         finally:
-            self.messages.put(None)
+            self._deliver(None)
 
     def _exited(self):
         """Expose a numeric Windows exit status, never the child's stderr."""
@@ -223,6 +298,7 @@ class ModelProcess:
             self.process.stdin.flush()
         except OSError as error:
             raise self._exited() from error
+        clips = []
         deadline = time.monotonic() + 300
         while not self.stop.is_set() and time.monotonic() < deadline:
             try:
@@ -234,8 +310,17 @@ class ModelProcess:
             reply = json.loads(line)
             if "error" in reply:
                 raise ModelProcessError(self.phase + " · " + reply["error"])
+            if "clip" in reply:
+                if len(clips) >= BATCH_SIZES[-1]:
+                    raise ModelProcessError("Liian suuri erä")
+                raw = reply["clip"]
+                clips.append(
+                    None if raw is None else array("f", base64.b64decode(raw, validate=True))
+                )
+                continue
             if "phase" not in reply:
                 self.allocated = reply["memory"]
+                reply["audio"] = clips
                 return reply
             if self.controls.model_process is None:
                 self._track(reply["pid"])
@@ -251,17 +336,28 @@ class ModelProcess:
         self.phase = "Puheen tuottaminen"
         batch = isinstance(job, list)
         jobs = job if batch else [job]
-        clean = [dict(item, id="0" * 64, lease="0" * 64) for item in jobs]
+        # Stable local aliases distinguish repeated texts and renewed leases in a rolling batch.
+        clean = [
+            dict(
+                item,
+                id=hashlib.sha256(
+                    (item.get("id", "") + item.get("lease", "")).encode()
+                ).hexdigest(),
+                lease="0" * 64,
+            )
+            for item in jobs
+        ]
         result = self._request({"job": clean if batch else clean[0]})
         if result.get("reduce"):
             raise GenerationError(self.phase + " · " + result["reduce"])
-        if len(result["audio"]) != len(jobs):
+        if result.get("count") != len(jobs) or len(result["audio"]) != len(jobs):
             raise GenerationError("Virheellinen eräkoko")
-        clips = [array("f", base64.b64decode(raw, validate=True)) for raw in result["audio"]]
+        clips = result["audio"]
         return clips if batch else clips[0]
 
     def close(self):
         """Release all native allocations on pause, cancellation, failure or logout."""
+        self.closed.set()
         child = self.controls.model_process
         self.controls.model_process = None
         self.controls.memory = None

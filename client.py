@@ -7,6 +7,11 @@ from array import array
 from collections.abc import Sequence
 from urllib.parse import urlsplit
 
+# The server uses a fixed window for this protocol version. Never send local limits.
+BATCH_SIZES = (1, 2, 4, 8, 16, 24, 32, 64, 128)
+MAX_WINDOW = 128
+AUTO_MAX = 32
+
 
 def endpoint(value: str) -> str:
     """Build the API URL from a bare server origin. Allow HTTP only for local tests."""

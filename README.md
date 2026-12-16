@@ -62,7 +62,7 @@ Valitse **Resurssit**-välilehdeltä profiili tai säädä rajoja liukusäätimi
 
 **Levytilan enimmäiskäyttö** on 6–100 Gt. Uuden asennuksen oletus on 10 Gt. Raja kattaa puhemallin (noin 4,96 Gt), paikalliset koeäänitteet, väliaikaisen näytteen ja sovelluksen käyttäjätiedot, myös mittaushistorian. Jonon äänitteet lähetetään muistista. Työ ja historian tallennus odottavat, jos seuraavalle kirjoitukselle ei jää 6 Mt työvaraa. Sovellus ei varaa tilaa etukäteen eikä poista tiedostoja, vaikka laskisit rajaa alle nykyisen käytön. Raja ei koske asennuspaketteja, Python-ympäristöä eikä järjestelmän omia välimuisteja.
 
-Historia säilyttää 30 vrk paikallisia mittauksia. Valitse mittari ja aikaväli, osoita kuvaajaa nähdäksesi arvot. GPU-teho ja lämpötila edellyttävät yhteensopivaa NVIDIA-ajuria ja nvidia-smi-työkalua. Macilla käytetään saatavilla olevaa GPU-lukemaa ja jaettua muistia. Puuttuva lukema näkyy viivana. Energia-arvio koskee vain mitattua GPU-tehoa generoinnin aikana.
+Historia säilyttää 30 vrk paikallisia mittauksia. Valitse mittari ja aikaväli, osoita kuvaajaa nähdäksesi arvot. Windowsissa Radeonin käyttöaste on malliprosessin kuormitetuimman GPU-moottorin lukema. Mittaus alkaa kahden näytteen jälkeen, jos Windowsin laskurit ovat saatavilla. GPU-teho ja lämpötila edellyttävät yhteensopivaa NVIDIA-ajuria ja nvidia-smi-työkalua. Macilla käytetään saatavilla olevaa GPU-lukemaa ja jaettua muistia. Puuttuva lukema näkyy viivana. Energia-arvio koskee vain mitattua GPU-tehoa generoinnin aikana.
 
 ## macOS
 
@@ -149,11 +149,11 @@ Versiosta 1.1.1 alkaen Windows näyttää malliprosessin ilmoittaman virheen. Ku
 
 Palvelin tauottaa äänitykset viisi minuuttia ennen kokoonpanojen lukitusta. Käynnissä ollut ajo jatkuu automaattisesti viisi minuuttia viimeisen ottelun päättymisen jälkeen, kun muutkin ajoehdot täyttyvät. Ottelutauko toimii myös ilman virheiden automaattista uudelleenyritystä.
 
-### Samanaikaiset äänitykset (1.1.0)
+### Samanaikaiset äänitykset
 
-Valitse **Resurssit → Samanaikaiset äänitykset** ja paina **Tallenna asetukset**. Muutos koskee seuraavaa erää. **Auto** aloittaa yhdestä ja kokeilee suurempia eriä (2, 4 ja 8). Se vertaa tuotetun äänen kestoa laskenta-aikaan erikseen nimille ja lauseille. Jos nopeus ei parane vähintään 3 %, sovellus palaa edelliseen kokoon. Voit myös valita enimmäismäärän itse. Jos erä epäonnistuu, sovellus yrittää pienemmällä erällä. Yksittäisen oton virheessä noudatetaan automaattisen uudelleenyrityksen asetusta.
+Valitse **Resurssit → Samanaikaiset äänitykset** ja paina **Tallenna asetukset**. Muutos koskee seuraavaa erää. **Auto** aloittaa yhdestä ja kokeilee suurempia eriä (2, 4, 8, 16, 24 ja 32). Se vertaa tuotetun äänen kestoa laskenta-aikaan erikseen nimille ja lauseille. Jos nopeus ei parane vähintään 3 %, sovellus palaa edelliseen kokoon. Voit valita enimmäismäärän itse 128:aan asti. Kokeile ensin 16, 24 ja 32, sitten kokeellisia kokoja 64 ja 128. Seuraa viimeisintä eräkokoa, GPU-muistia ja lähetettyjä ottoja tunnissa. Pidemmät tekstit voivat vaatia pienemmän erän. Jos yksittäinen otto ei läpäise paikallista äänitarkistusta, kelvolliset otot lähetetään ja vain viallinen otto uusitaan. Jos koko erä epäonnistuu, sovellus yrittää pienemmällä erällä. Yksittäisen oton virheessä noudatetaan automaattisen uudelleenyrityksen asetusta.
 
-Sama puhemalli käsittelee useita tekstejä kerralla. Edellisen erän lähetys ja seuraavien tehtävien haku voivat jatkua taustalla. Palvelimen tuki, tilin varausraja ja saatavilla olevat tehtävät vaikuttavat todelliseen eräkokoon. Vanha palvelin antaa yhden tehtävän kerrallaan.
+Sama puhemalli käsittelee useita tekstejä kerralla. Valitsemasi määrä on samanaikaisten ottojen yläraja. Kun lyhyt otto valmistuu, se siirtyy lähetysjonoon ja vapautuneelle paikalle voi tulla seuraava saman askelmäärän tehtävä. Keskeneräiset otot jatkavat siitä, mihin ne jäivät. Lähetys ja uusien tehtävien haku tapahtuvat taustalla. Palvelimen tuki, tilin varausraja ja saatavilla olevat tehtävät vaikuttavat todelliseen eräkokoon. Vanha palvelin antaa yhden tehtävän kerrallaan.
 
 Yleiskatsauksen **Äänitteitä/h** näyttää tällä ajolla tuotettujen äänitteiden tuntikeskiarvon. Aika alkaa käynnistyspainalluksesta ja sisältää lataukset ja tauot. Lähetykset lasketaan erikseen.
 
@@ -196,7 +196,7 @@ Sama POST-osoite ja Bearer-otsikko. Vastauksille `Cache-Control: no-store`. Sove
 
 - Selain saa RHM-istunnon perusteella kertakäyttöisen 60 sekunnin tunnisteen ja välittää sen sovellukselle paikallisesti. Sovellus kuuntelee satunnaisessa portissa enintään kymmenen minuuttia ja vaihtaa tunnisteen avaimiin `pair`-pyynnöllä.
 - Sovellus tarkistaa talkoiden tilan ennen kirjautumista tyhjällä saatavuuspyynnöllä. Kirjautumisen jälkeen `status` palauttaa tilan, käyttäjänimen, tehtävien määrän ja puuttuvien ottojen määrän. HTTP 423 keskeyttää työn tilapäisesti ja 410 päättää sen.
-- Kun `status` ilmoittaa `claimWindow: true`, sovellus pyytää toiminnolla `claimWindow` enintään 16 tehtävää. Vastauksen `tasks` sisältää myös laitteen keskeneräiset varaukset. Aiemman palvelimen kanssa käytetään `claim`-toimintoa. Kunkin oton lähetys vaatii oman voimassa olevan varauksen.
+- Kun `status` ilmoittaa `claimWindow: true`, sovellus pyytää toiminnolla `claimWindow` enintään 128 tehtävää (vanhemmalta eräpalvelimelta enintään 16). Vastauksen `tasks` sisältää myös laitteen keskeneräiset varaukset. Aiemman palvelimen kanssa käytetään `claim`-toimintoa. Kunkin oton lähetys vaatii oman voimassa olevan varauksen.
 - `reference` palauttaa yhdistetyn laitteen voimassa olevalla käyttöavaimella kentät `wav` (base64) ja `sha256`. Näyte on enintään 4 MiB ja 30 sekuntia, 16-bittinen PCM WAV, 16–48 kHz, yksi tai kaksi kanavaa.
 - `refresh` hyväksyy vain nykyisen uusimisavaimen ja vaihtaa sen atomisesti. Molempien toimintojen onnistunut vastaus on HTTP 200 ja JSON-objekti, jonka kentät ovat `access`, `refresh` (eri 64 merkin heksa-avaimet) sekä satunnainen yhteystunniste `device` ja `expiresIn` (28800 sekuntia). Palvelin tallentaa avaimista vain tiivisteet. Uusimisavain vanhenee 90 vuorokauden kuluttua myöntämisestä. Uusi avain aloittaa uuden jakson.
 - Sovellus uusii avaimen ajon alussa sekä ennen seuraavaa työpyyntöä, kun voimassaoloa on jäljellä enintään 15 minuuttia. Tilakyselyt jatkuvat myös tauolla. Jos yhteys katkeaa juuri avaimen vaihtuessa, uusi paritus voi olla tarpeen.

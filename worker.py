@@ -18,11 +18,12 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 import certifi
 
 from browser_login import login
+from client import MAX_WINDOW
 from resources_local import transferred
 from session import GenerationError, pipeline, work
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.3"
+CLIENT_VERSION = "1.1.4"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -96,7 +97,7 @@ class Connection(Jobs):
                 limit = (
                     5600000
                     if body.get("action") == "reference"
-                    else (65536 if body.get("action") == "claimWindow" else 8192)
+                    else (4096 * MAX_WINDOW if body.get("action") == "claimWindow" else 8192)
                 )
                 raw = response.read(limit + 1)
                 transferred(len(raw))

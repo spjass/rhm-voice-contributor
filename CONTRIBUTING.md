@@ -15,11 +15,15 @@ Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoik
 
 Yksi säie omistaa mallin. Yksi taustasäie palauttaa edellisen erän äänet yksitellen ja täydentää varaukset. Device lukitsee yhteyden avaimen vaihdon ajaksi. Palvelin voi palauttaa myös juuri laskettavat tehtävät, joten sovellus suodattaa ne tunnisteittain. Älä käytä jonosijaa tunnisteena.
 
+[Dynaaminen eräajo](synthesis.py) palauttaa jokaiselle syöteriville joko ääninäytteet tai arvon `None`. Jälkimmäinen tarkoittaa, että otto on kesken. [Työjono](session.py) säilyttää kesken olevat varaukset etusijalla ja täydentää vapaat paikat saman askelmäärän tehtävillä. Tyhjä näytepuskuri tarkoittaa virheellistä ottoa. Sitä ei lähetetä. Palvelin voi muuttaa järjestystä tai antaa saman tekstin uudella varauksella, joten laskentaa jatketaan vain saman tehtävän, varauksen ja syötteen kohdalla.
+
+Kun rivi valmistuu, molemmista kielimalleista poistetaan sen avain- ja arvovälimuistit. Jäljelle jäävien rivien jatkokohdat, äänipiirteet ja maskit säilyvät. Uudet tekstit alustetaan erikseen ja tulokset palautetaan kutsujan järjestyksessä. [Mallin vertailutesti](test_batch_model.py) täydentää ja järjestää rivejä uudelleen. Voit ajaa sen asennetun sovelluksen Pythonilla asettamalla `RHM_TEST_CONFIG`-muuttujaan mallin `config.json`-tiedoston polun ja `RHM_TEST_DEVICE`-muuttujaan laitteen, esimerkiksi `mps`.
+
 VoxCPM2:n eräajo käyttää malliversion 2.0.3 sisäisiä rajapintoja. Tekstit täytetään oikealta, ja jokaisella rivillä on oma sijainti, huomiomaski ja lopetuskohta. Vertaa mallia päivitettäessä lyhyitä ja pitkiä tekstejä vakioidulla kohinalla yksittäisajoon. Tarkista äänen pituudet ja sisältö ennen jakelua.
 
 ## Windowsin malliprosessi
 
-[ModelProcess](windows.py) käynnistää asennetun Pythonin erikseen ja käyttää paikallisia putkia. Työn tunniste ja varaus korvataan nollilla ennen mallikutsua. RHM-yhteys, avaimet ja varaukset pysyvät työpöytäsovelluksessa. Lapsiprosessi lataa mallin kerran ja palauttaa ääninäytteet muistiin. Se suljetaan virheessä, lopetuksessa ja GPU-muistin vapauttavalla tauolla. [Prosessitestit](test_desktop.py) käyttävät pientä testimallia ja pakotettuja lopetuksia. CUDA-ajo varmennetaan erikseen Windowsissa.
+[ModelProcess](windows.py) käynnistää asennetun Pythonin erikseen ja käyttää paikallisia putkia. Malliprosessi saa tehtävän ja varauksen yhteisen SHA-256-tiivisteen paikalliseksi tunnisteeksi. Varauskenttä nollataan ennen mallikutsua. RHM-yhteys, avaimet ja varaukset pysyvät työpöytäsovelluksessa. Lapsiprosessi lataa mallin kerran ja palauttaa ääninäytteet muistiin. Se suljetaan virheessä, lopetuksessa ja GPU-muistin vapauttavalla tauolla. [Prosessitestit](test_desktop.py) käyttävät pientä testimallia ja pakotettuja lopetuksia. CUDA-ajo varmennetaan erikseen Windowsissa.
 
 Windowsin NVIDIA-versio lukee [mallipainot](synthesis.py) yksi tensori kerrallaan. Tarkistussummat ja BF16-tiedoston otsakkeen koko koskevat vain lukittua malliversiota. Mallia vaihdettaessa varmista myös painojen tietotyypit, järjestys, koot ja yhteensopivuus VoxCPM2:n kanssa sekä testaa lataus ja generointi Windowsissa.
 

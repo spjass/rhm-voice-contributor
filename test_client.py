@@ -72,6 +72,147 @@ class ClientTests(unittest.TestCase):
         tuning.reduce(7)
         self.assertEqual(tuning.choose({"parallel": 8}, 8), 4)
 
+    def test_large_batch_tuning_and_memory_backoff(self):
+        from session import BatchSize
+
+        tuning = BatchSize()
+        for size in (1, 2, 4, 8, 16, 24, 32, 32):
+            for _ in range(4):
+                self.assertEqual(tuning.choose({"parallel": 0}, 8), size)
+                tuning.observe([bytes(4800)] * size, 1)
+        for size in (128, 64, 32, 24, 16, 8, 4, 2, 1):
+            self.assertEqual(tuning.choose({"parallel": 128}, 8), size)
+            tuning.reduce(size)
+
+    def test_complete_large_window_and_reject_overflow(self):
+        from types import SimpleNamespace
+
+        from session import BatchSize, _checked_window, _produce
+
+        source = [dict(self.job, id=f"{i:064x}") for i in range(129)]
+        with self.assertRaises(ValueError):
+            _checked_window(lambda: source)
+        jobs = _checked_window(lambda: source[:-1])
+
+        def generate(batch):
+            self.assertEqual(batch, jobs)
+            return [[0.1, -0.1] * 2400] * len(batch)
+
+        events = []
+        batch, clips = _produce(
+            jobs, SimpleNamespace(values={"parallel": 128}), BatchSize(), generate, events.append
+        )
+        self.assertEqual(batch, jobs)
+        self.assertEqual(len(clips), 128)
+        self.assertIn(("parallel", 128), events)
+
+    def test_invalid_middle_row_keeps_other_leases_and_retries_only_the_bad_take(self):
+        from threading import Event
+        from types import SimpleNamespace
+
+        from session import pipeline
+
+        jobs = [dict(self.job, id=f"{i:064x}") for i in range(3)]
+        good = [0.1, -0.1] * 2400
+        sent = []
+        stop = Event()
+        calls = []
+
+        def render(batch):
+            calls.append(batch)
+            if isinstance(batch, list):
+                return [good, [], good[::-1]]
+            return good
+
+        def submit(job, pcm):
+            sent.append((job, pcm))
+            if len(sent) == 3:
+                stop.set()
+
+        def claim():
+            used = [job for job, _ in sent]
+            return [job for job in jobs if job not in used]
+
+        pipeline(
+            lambda: True,
+            stop,
+            lambda msg: None,
+            claim,
+            submit,
+            lambda: render,
+            SimpleNamespace(values={"parallel": 128}),
+            None,
+            None,
+            lambda: True,
+        )
+        self.assertEqual(calls, [jobs, jobs[1]])
+        self.assertEqual(
+            sent,
+            [
+                (jobs[0], encode_pcm(good)),
+                (jobs[2], encode_pcm(good[::-1])),
+                (jobs[1], encode_pcm(good)),
+            ],
+        )
+
+    def test_automatic_downshift_drains_rows_without_admitting_more(self):
+        from types import SimpleNamespace
+
+        from session import BatchSize, _produce
+
+        jobs = [dict(self.job, id=f"{i:064x}") for i in range(4)]
+        tuning = BatchSize()
+        controls = SimpleNamespace(values={"parallel": 0})
+        tuning.choose(controls.values, jobs[0]["steps"])
+        tuning.profile.width = 2
+        tuning.running = {(job["id"], job["lease"]) for job in jobs[:3]}
+
+        def render(batch):
+            self.assertEqual(batch, jobs[:3])
+            return [None, None, [0.1, -0.1] * 2400]
+
+        sent, _ = _produce(jobs, controls, tuning, render, lambda message: None)
+        self.assertEqual(sent, [jobs[2]])
+
+    def test_refill_prioritizes_continuations_and_preserves_task_order(self):
+        from types import SimpleNamespace
+
+        from session import BatchSize, _produce
+
+        jobs = [dict(self.job, id=f"{i:064x}") for i in range(4)]
+        tuning = BatchSize()
+        controls = SimpleNamespace(values={"parallel": 2})
+        good = [0.1, -0.1] * 2400
+        calls = []
+
+        def render(batch):
+            calls.append(batch)
+            if len(batch) == 1:
+                return [good]
+            return [None, good]
+
+        for offered, expected in [
+            (jobs, 1),
+            ([jobs[2], jobs[0], jobs[3]], 2),
+            ([jobs[3], jobs[0]], 3),
+            ([jobs[0]], 0),
+        ]:
+            sent, audio = _produce(offered, controls, tuning, render, lambda message: None)
+            self.assertEqual(sent, [jobs[expected]])
+            self.assertEqual(audio, [encode_pcm(good)])
+        self.assertEqual(calls, [[jobs[0], jobs[i]] for i in (1, 2, 3)] + [[jobs[0]]])
+        self.assertFalse(tuning.running)
+
+    def test_tuner_counts_completed_rows_across_refills(self):
+        from session import BatchSize
+
+        tuning = BatchSize()
+        for size in (1, 2, 4, 8):
+            for _ in range(size * 4):
+                self.assertEqual(tuning.choose({"parallel": 0}, 8), size)
+                tuning.observe([bytes(4800)], 1 / size, size)
+        self.assertEqual(tuning.choose({"parallel": 0}, 8), 16)
+
     def test_bad_window_and_memory_retry(self):
         from session import BatchSize, _checked_window, _render_batch
 

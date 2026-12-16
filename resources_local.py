@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+from client import BATCH_SIZES
 from synthesis import folder, model_path
 
 GB = 1_000_000_000
@@ -22,9 +23,9 @@ MIN_DISK_GB = 6
 # One reference (up to 4 MiB) or two local takes, plus SQLite working space.
 WRITE_MARGIN = 6_000_000
 
-PARALLEL = (0, 1, 2, 4, 8)
+PARALLEL = (0, *BATCH_SIZES)
 OPTIONS = {
-    "parallel": ("Samanaikaiset äänitykset", 0, 8, 0),
+    "parallel": ("Samanaikaiset äänitykset", 0, BATCH_SIZES[-1], 0),
     "gpu": ("GPU:n työaika", 5, 100, 60),
     "cpu": ("CPU-säikeet", 1, 100, 50),
     "vram": ("GPU-muisti", 10, 100, 100),
@@ -34,7 +35,7 @@ OPTIONS = {
 METRICS = {
     "cpu": "CPU · sovellus (%)",
     "ram": "RAM · sovellus (Gt)",
-    "gpu": "GPU · koko laite (%)",
+    "gpu": "GPU · käyttöaste (%)",
     "vram": "GPU-muisti · PyTorch (Gt)",
     "temp": "GPU (°C)",
     "power": "GPU · koko laite (W)",
@@ -233,6 +234,19 @@ class Controls:
 
     def monitor(self, notify):
         """Send local samples to notify about every two seconds until closed is set."""
+        engines = None
+        if sys.platform == "win32":
+            from windows import GpuEngines
+
+            engines = GpuEngines()
+        try:
+            self._monitor(notify, engines)
+        finally:
+            if engines is not None:
+                engines.close()
+
+    def _monitor(self, notify, engines):
+        """Sample within the lifetime of the optional Windows counter query."""
         import psutil
 
         process = psutil.Process()
@@ -244,13 +258,17 @@ class Controls:
         while not self.closed.is_set():
             now = time.monotonic()
             elapsed = max(0.001, now - last)
-            values = gpu_stats()
+            child = self.model_process
+            radeon = any(tag in self.name.lower() for tag in ("radeon", "amd", "gfx"))
+            if engines is not None and radeon:
+                values = engines.sample(child.pid if child is not None else None)
+            else:
+                values = gpu_stats()
             try:
                 values.update(
                     cpu=process.cpu_percent() / (os.cpu_count() or 1),
                     ram=process.memory_info().rss / GB,
                 )
-                child = self.model_process
                 if child is not None and child.is_running():
                     values["cpu"] += child.cpu_percent() / (os.cpu_count() or 1)
                     values["ram"] += child.memory_info().rss / GB

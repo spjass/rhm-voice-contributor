@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from client import encode_pcm, validate_job
+from client import AUTO_MAX, BATCH_SIZES, MAX_WINDOW, encode_pcm, validate_job
 
 
 class GenerationError(Exception):
@@ -129,16 +129,17 @@ class BatchSize:
 
     def __init__(self):
         """Begin conservatively and keep separate timings for names and sentences."""
+        self.running = set()
         self.settings = None
         self.profiles = {}
-        self.ceiling = 8
+        self.ceiling = BATCH_SIZES[-1]
 
     def choose(self, values, steps):
         """Reset tuning when a user changes resource limits."""
         settings = tuple(sorted(values.items()))
         if settings != self.settings:
             self.profiles.clear()
-            self.ceiling = 8
+            self.ceiling = BATCH_SIZES[-1] if values["parallel"] else AUTO_MAX
             self.settings = settings
         self.profile = self.profiles.setdefault(steps, _Trial())
         self.manual = values["parallel"]
@@ -146,25 +147,26 @@ class BatchSize:
 
     def reduce(self, size):
         """Retain a safe cap until settings change, including in manual mode."""
-        self.ceiling = max(1, 1 << ((size - 1).bit_length() - 1))
+        self.ceiling = max((width for width in BATCH_SIZES if width < size), default=1)
         self.profiles.clear()
+        self.running.clear()
 
-    def observe(self, pcm, seconds):
+    def observe(self, pcm, seconds, width=None):
         """Use generated audio per wall second to reduce bias from phrase length."""
         trial = self.profile
-        if trial.settled or self.manual or len(pcm) != trial.width:
+        if trial.settled or self.manual or (width or len(pcm)) != trial.width:
             return
-        trial.runs += 1
+        trial.runs += len(pcm)
         trial.output += sum(map(len, pcm)) / 48000
         trial.elapsed += seconds
-        if trial.runs < 4:
+        if trial.runs < 4 * trial.width:
             return
         speed = trial.output / max(0.001, trial.elapsed)
         if trial.previous and speed < trial.previous * 1.03:
-            trial.width //= 2
+            trial.width = BATCH_SIZES[BATCH_SIZES.index(trial.width) - 1]
             trial.settled = True
         elif trial.width < self.ceiling:
-            trial.width *= 2
+            trial.width = BATCH_SIZES[BATCH_SIZES.index(trial.width) + 1]
             trial.runs = 0
             trial.elapsed = trial.output = 0
             trial.previous = speed
@@ -175,7 +177,7 @@ class BatchSize:
 def _checked_window(claim):
     """Reject duplicate or malformed leases before invoking the renderer."""
     jobs = claim()
-    if not isinstance(jobs, list) or len(jobs) > 16:
+    if not isinstance(jobs, list) or len(jobs) > MAX_WINDOW:
         raise ValueError("Invalid task window")
     for job in jobs:
         validate_job(job)
@@ -184,19 +186,39 @@ def _checked_window(claim):
     return jobs
 
 
+def _encode_row(samples):
+    """Keep the original row index even when an individual take fails validation."""
+    try:
+        return encode_pcm(samples)
+    except ValueError:
+        return None
+
+
 def _render_batch(render, jobs, tuning, report):
     """Encode an entire batch before exposing any audio to the upload thread."""
-    if len(jobs) == 1:
+    if len(jobs) == 1 and not tuning.running:
         return [_render_pcm(render, jobs[0])]
     try:
         samples = render(jobs)
         if len(samples) != len(jobs):
             raise GenerationError("Virheellinen eräkoko")
-        return [encode_pcm(row) for row in samples]
+        # A None row is still synthesizing. Empty bytes mark a finished but invalid take.
+        tuning.running = {
+            (job["id"], job["lease"]) for job, row in zip(jobs, samples, strict=True) if row is None
+        }
+        clips = [None if row is None else (_encode_row(row) or b"") for row in samples]
+        if len(tuning.running) == len(jobs) or (not tuning.running and not any(clips)):
+            raise GenerationError("Erässä ei ollut kelvollisia ottoja")
+        return clips
     except ModelProcessError:
         # Never retry through a dead pipe and mask the original diagnostic.
         raise
     except (MemoryError, RuntimeError, ValueError, ArithmeticError, GenerationError) as error:
+        if len(jobs) == 1:
+            tuning.running.clear()
+            if isinstance(error, GenerationError):
+                raise
+            raise GenerationError(type(error).__name__) from error
         # Retry the same leases at a smaller width after leaving this exception
         # scope so native allocations are no longer held by the traceback.
         tuning.reduce(len(jobs))
@@ -254,15 +276,29 @@ class _Transfers:
 
 def _produce(jobs, controls, tuning, render, report):
     """Render compatible tasks together and count only validated PCM clips."""
-    steps = jobs[0]["steps"]
+    # Prioritize the exact unfinished leases even if the server reordered its window.
+    ordered = sorted(jobs, key=lambda job: (job["id"], job["lease"]) not in tuning.running)
+    tuning.running.intersection_update((job["id"], job["lease"]) for job in jobs)
+    steps = ordered[0]["steps"]
     size = tuning.choose(controls.values, steps)
-    batch = [job for job in jobs if job["steps"] == steps][:size]
+    # Let an automatic downshift drain the existing rows before shrinking.
+    # A user-requested cap or memory backoff still takes effect immediately.
+    if not tuning.manual:
+        size = min(tuning.ceiling, max(size, len(tuning.running)))
+    batch = [job for job in ordered if job["steps"] == steps][:size]
     report(("parallel", len(batch)))
     report(f"{len(batch)} ×  ·  {batch[0]['text']}")
     start = time.monotonic()
     audio = _render_batch(render, batch, tuning, report)
     if audio:
-        tuning.observe(audio, time.monotonic() - start)
+        width = len(batch)
+        invalid = audio.count(b"")
+        if invalid:
+            report(f"Uusittavia ottoja tässä erässä · {invalid}")
+        valid = [(job, clip) for job, clip in zip(batch, audio, strict=True) if clip]
+        batch = [job for job, _ in valid]
+        audio = [clip for _, clip in valid]
+        tuning.observe(audio, time.monotonic() - start, width)
         for _ in audio:
             report("created")
     return batch, audio

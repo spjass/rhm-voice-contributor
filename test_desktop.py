@@ -186,17 +186,28 @@ def load(reference,report,controls):
     def render(job):
         if isinstance(job,list):
             return [render(item) for item in job]
-        assert job["lease"]==job["id"]=="0"*64
+        assert job["lease"]=="0"*64 and len(job["id"])==64 and job["id"]!="a"*64
+        if job["text"]=="pending":
+            return None
         if job["text"]=="crash":
             os._exit(38)
-        return [controls.values["cpu"] / 100, -0.5]*2400
+        pairs=18000 if job["text"]=="larger" else 2400
+        return [controls.values["cpu"] / 100, -0.5]*pairs
     return render
 """)
 
     def test_multiple_clips_in_isolated_process(self):
         self.worker.start(self.root / "sample")
-        jobs = [dict(text=str(i), id="a" * 64, lease="b" * 64) for i in range(8)]
-        self.assertEqual([len(x) for x in self.worker.render(jobs)], [4800] * 8)
+        # Combined frames exceed the previous 20.8 MB pipe limit.
+        jobs = [dict(text="larger", id=f"{i:064x}", lease="b" * 64) for i in range(128)]
+        self.assertEqual([len(x) for x in self.worker.render(jobs)], [36000] * 128)
+        self.assertEqual(len(self.worker.render(dict(text="ok"))), 4800)
+
+    def test_unfinished_clip_survives_windows_pipe(self):
+        self.worker.start(self.root / "sample")
+        pending, ready = self.worker.render([dict(text="pending"), dict(text="ok")])
+        self.assertIsNone(pending)
+        self.assertEqual(len(ready), 4800)
 
     def test_native_exit_during_load_is_recoverable(self):
         from session import GenerationError

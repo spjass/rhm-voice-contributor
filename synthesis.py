@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+from array import array
 from pathlib import Path
 
 from client import prompt
@@ -91,21 +92,43 @@ def _batch_prompt(tts, cache, jobs):
 
 
 class _SpeechDecoder:
-    """One batch's private MiniCPM4 cache. Never mutate the single-job cache."""
+    """Keep only active MiniCPM4 rows. Positions are local to each utterance."""
 
-    def __init__(self, lm, keys, capacity):
-        """Reserve just the current prompt and its bounded output."""
+    def __init__(self, lm):
+        """Own the key/value buffers for one language model."""
         self.lm = lm
         self.layers = []
-        for key, value in keys:
-            batch, heads, length, dim = key.shape
-            pair = key.new_zeros((2, batch, heads, capacity, dim))
-            pair[0, :, :, :length] = key
-            pair[1, :, :, :length] = value
-            self.layers.append(pair)
 
-    def step(self, hidden, positions, slot, mask):
-        """Apply each row's true rotary position while skipping its padding gap."""
+    def resize(self, keep, keys, count, capacity):
+        """Repack survivors and add prompt keys without ever sharing rows."""
+        if keys is None:
+            for i, old in enumerate(self.layers):
+                self.layers[i] = old.index_select(1, keep)
+            return
+        for i in range(len(self.lm.layers)):
+            old = self.layers[i] if i < len(self.layers) else None
+            key, value = keys[i]
+            _, heads, length, dim = key.shape
+            pair = key.new_zeros((2, count, heads, capacity, dim))
+            pair[0, len(keep) :, :, :length] = key
+            pair[1, len(keep) :, :, :length] = value
+            if len(keep):
+                copied = min(capacity, old.size(3))
+                pair[:, : len(keep), :, :copied] = old[:, :, :, :copied].index_select(1, keep)
+            if old is None:
+                self.layers.append(pair)
+            else:
+                self.layers[i] = pair
+
+    def grow(self, capacity):
+        """Expand only when a live utterance crosses a cache block boundary."""
+        for i, old in enumerate(self.layers):
+            pair = old.new_zeros((*old.shape[:3], capacity, old.size(4)))
+            pair[:, :, :, : old.size(3)] = old
+            self.layers[i] = pair
+
+    def step(self, hidden, positions, rows, mask):
+        """Append one token per row at its own position after the unpadded prefix."""
         import torch
         from voxcpm.modules.minicpm4.model import apply_rotary_pos_emb
 
@@ -118,8 +141,8 @@ class _SpeechDecoder:
             q, k = attn.q_proj(x).view(shape), attn.k_proj(x).view(shape)
             if self.lm.rope_emb is not None:
                 q, k = apply_rotary_pos_emb(q, k, cos, sin)
-            pair[0, :, :, slot : slot + 1] = k
-            pair[1, :, :, slot : slot + 1] = attn.v_proj(x).view(shape)
+            pair[0, rows, :, positions] = k.squeeze(2)
+            pair[1, rows, :, positions] = attn.v_proj(x).view(shape).squeeze(2)
             out = torch.nn.functional.scaled_dot_product_attention(
                 q.contiguous(), pair[0], pair[1], attn_mask=mask, enable_gqa=True
             )
@@ -129,51 +152,136 @@ class _SpeechDecoder:
         return self.lm.norm(hidden)
 
 
-def _batch_audio(tts, cache, jobs):
-    """Generate reference-conditioned speech in lockstep, stopping each row separately."""
-    import torch
+class _LiveBatch:
+    """Continue unfinished utterances across calls and admit new matching leases."""
 
-    steps = jobs[0]["steps"]
-    if any(job["steps"] != steps for job in jobs):
-        raise ValueError("Mixed diffusion schedules")
-    hidden, residual, ends, limits, keys, extra, width = _batch_prompt(tts, cache, jobs)
-    capacity = width + max(limits)
-    base = _SpeechDecoder(tts.base_lm, keys, capacity)
-    secondary = _SpeechDecoder(tts.residual_lm, extra, capacity)
-    del keys, extra
-    columns = torch.arange(capacity, device=tts.device)
-    valid = columns[None, :] < ends[:, None]
-    condition = hidden.new_zeros(len(jobs), tts.audio_vae.latent_dim, tts.patch_size)
-    patches = []
-    lengths = [0] * len(jobs)
-    for i in range(max(limits)):
-        state = torch.cat((tts.lm_to_dit_proj(hidden), tts.res_to_dit_proj(residual)), -1)
-        condition = tts.feat_decoder(
-            mu=state, patch_size=tts.patch_size, cond=condition, n_timesteps=steps, cfg_value=2.0
-        ).contiguous()
-        patches.append(condition)
-        flags = tts.stop_head(tts.stop_actn(tts.stop_proj(hidden))).argmax(-1).tolist()
-        for row, flag in enumerate(flags):
-            if not lengths[row] and ((i > 2 and flag == 1) or i + 1 >= limits[row]):
-                lengths[row] = i + 1
-        if all(lengths):
-            break
-        slot = width + i
-        valid[:, slot] = True
-        mask = valid[:, None, None, :].contiguous()
+    def __init__(self, tts, cache):
+        """Bind state to one model and one reference, never to a global queue."""
+        self.tts = tts
+        self.cache = cache
+        self.jobs = []
+        self.base = _SpeechDecoder(tts.base_lm)
+        self.secondary = _SpeechDecoder(tts.residual_lm)
+        self.limits = []
+        self.patches = []
+        self.prefix = []
+        self.capacity = 0
+
+    def _admit(self, jobs):
+        """Reorder retained states exactly as requested, prefill only new text."""
+        import torch
+
+        if jobs == self.jobs:
+            self.order = list(range(len(jobs)))
+            return
+        old = {(job["id"], job["lease"]): i for i, job in enumerate(self.jobs)}
+        kept, fresh = [], []
+        for i, job in enumerate(jobs):
+            index = old.get((job["id"], job["lease"]))
+            if index is not None and job == self.jobs[index]:
+                kept.append((i, index))
+            else:
+                fresh.append(i)
+        self.order = [i for i, _ in kept] + fresh
+        self.jobs = [jobs[i] for i in self.order]
+        self.patches = [self.patches[j] for _, j in kept] + [[] for _ in fresh]
+        self.limits = [self.limits[j] for _, j in kept]
+        self.prefix = [self.prefix[j] for _, j in kept]
+        keep = torch.tensor([j for _, j in kept], device=self.tts.device, dtype=torch.long)
+        state = []
+        if kept:
+            state.append(tuple(t.index_select(0, keep) for t in self.state))
+        keys = extra = None
+        if fresh:
+            h, r, ends, limits, keys, extra, width = _batch_prompt(
+                self.tts, self.cache, [jobs[i] for i in fresh]
+            )
+            self.prefix.extend([width] * len(fresh))
+            self.limits.extend(limits)
+            cond = h.new_zeros(len(fresh), self.tts.audio_vae.latent_dim, self.tts.patch_size)
+            state.append((h, r, ends, cond))
+        self.state = (
+            state[0]
+            if len(state) == 1
+            else tuple(torch.cat(parts) for parts in zip(*state, strict=True))
+        )
+        capacity = self._required() if fresh else self.capacity
+        self.capacity = capacity
+        self.base.resize(keep, keys, len(jobs), capacity)
+        self.secondary.resize(keep, extra, len(jobs), capacity)
+
+    def _required(self):
+        """Round up in blocks to avoid allocating 512 frames for each short name."""
+        used = max(
+            width + len(patches) for width, patches in zip(self.prefix, self.patches, strict=True)
+        )
+        return ((used + 31) // 32) * 32
+
+    def _advance(self, hidden, positions, condition):
+        """Update both decoders only for rows that need another audio patch."""
+        import torch
+
+        tts = self.tts
+        needed = self._required()
+        if needed > self.capacity:
+            self.base.grow(needed)
+            self.secondary.grow(needed)
+            self.capacity = needed
+        rows = torch.arange(len(hidden), device=tts.device)
+        columns = torch.arange(self.capacity, device=tts.device)
+        mask = (columns[None, :] <= positions[:, None])[:, None, None, :].contiguous()
         features = tts.feat_encoder(condition.transpose(1, 2).unsqueeze(1).contiguous())
         embedding = tts.enc_to_lm_proj(features)[:, 0]
-        hidden = tts.fsq_layer(base.step(embedding, ends + i, slot, mask))
+        hidden = tts.fsq_layer(self.base.step(embedding, positions, rows, mask))
         fused = tts.fusion_concat_proj(torch.cat((hidden, embedding), -1))
-        residual = secondary.step(fused, ends + i, slot, mask)
-    # Trim before decoding. Padding a short take with another row's duration
-    # would alter the waveform at its end and waste codec memory.
-    del base, secondary
-    latent = torch.cat(patches, dim=-1)
-    return [
-        tts.audio_vae.decode(latent[j : j + 1, :, : n * tts.patch_size].contiguous().float()).cpu()
-        for j, n in enumerate(lengths)
-    ]
+        residual = self.secondary.step(fused, positions, rows, mask)
+        self.state = hidden, residual, positions + 1, condition
+
+    def render(self, jobs):
+        """Yield completed audio by input index. None means keep this job leased."""
+        import torch
+
+        steps = jobs[0]["steps"]
+        if any(job["steps"] != steps for job in jobs):
+            raise ValueError("Mixed diffusion schedules")
+        self._admit(jobs)
+        tts = self.tts
+        while True:
+            hidden, residual, positions, condition = self.state
+            mu = torch.cat((tts.lm_to_dit_proj(hidden), tts.res_to_dit_proj(residual)), -1)
+            condition = tts.feat_decoder(
+                mu=mu, patch_size=tts.patch_size, cond=condition, n_timesteps=steps, cfg_value=2.0
+            ).contiguous()
+            flags = tts.stop_head(tts.stop_actn(tts.stop_proj(hidden))).argmax(-1).tolist()
+            done = []
+            for row, flag in enumerate(flags):
+                self.patches[row].append(condition[row : row + 1])
+                n = len(self.patches[row])
+                if (n >= 4 and flag == 1) or n >= self.limits[row]:
+                    done.append(row)
+            if done:
+                return self._finish(done, hidden, positions, condition)
+            self._advance(hidden, positions, condition)
+
+    def _finish(self, done, hidden, positions, condition):
+        """Retire finished rows before the next decoder step, leaving room for refills."""
+        import torch
+
+        results = [None] * len(self.jobs)
+        for i in done:
+            latent = torch.cat(self.patches[i], dim=-1).contiguous().float()
+            results[self.order[i]] = self.tts.audio_vae.decode(latent).cpu()
+        live = [i for i in range(len(self.jobs)) if i not in done]
+        self.jobs = [self.jobs[i] for i in live]
+        self.patches = [self.patches[i] for i in live]
+        self.prefix = [self.prefix[i] for i in live]
+        self.limits = [self.limits[i] for i in live]
+        if live:
+            keep = torch.tensor(live, device=self.tts.device)
+            self.base.resize(keep, None, len(live), self.capacity)
+            self.secondary.resize(keep, None, len(live), self.capacity)
+            self._advance(*(t.index_select(0, keep) for t in (hidden, positions, condition)))
+        return results
 
 
 def cached_generator(tts, reference):
@@ -185,8 +293,12 @@ def cached_generator(tts, reference):
     # One verified reference per loaded renderer. Never extend it with prior speech.
     cache = tts.build_prompt_cache(reference_wav_path=str(reference))
 
+    live = None
+
     def generate(job):
         """Render a validated job using its assigned diffusion step count."""
+        nonlocal live
+        live = None
         audio, _, _ = tts.generate_with_prompt_cache(
             target_text=re.sub(r"\s+", " ", prompt(job)),
             prompt_cache=cache,
@@ -198,7 +310,17 @@ def cached_generator(tts, reference):
         )
         return audio
 
-    generate.batch = lambda jobs: _batch_audio(tts, cache, jobs)
+    def batch(jobs):
+        """Discard unfinished state after an exception or a fully drained window."""
+        nonlocal live
+        active = live if live is not None else _LiveBatch(tts, cache)
+        live = None
+        results = active.render(jobs)
+        if active.jobs:
+            live = active
+        return results
+
+    generate.batch = batch
     return generate
 
 
@@ -370,7 +492,13 @@ def load(reference, report, controls=None):
         """Synthesize one job and resample the waveform for the coordinator."""
         configure()
         if isinstance(job, list):
-            return [resample(signal.float().flatten()).tolist() for signal in generate.batch(job)]
+            # Keep large batches in packed buffers instead of millions of Python floats.
+            return [
+                array("f", resample(signal.float().flatten()).contiguous().numpy().tobytes())
+                if signal is not None
+                else None
+                for signal in generate.batch(job)
+            ]
         signal = generate(job).to(device="cpu", dtype=torch.float32).flatten()
         return resample(signal).tolist()
 

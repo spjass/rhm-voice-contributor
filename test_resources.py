@@ -81,12 +81,37 @@ class LocalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             controls = Controls(Path(folder))
             self.assertEqual(controls.values["parallel"], 0)
-            for size in (1, 2, 4, 8, 0):
+            for size in (1, 2, 4, 8, 16, 24, 32, 64, 128, 0):
                 controls.save(dict(controls.values, parallel=size))
                 self.assertEqual(Controls(Path(folder)).values["parallel"], size)
-            for invalid in (3, 7, 9, True):
+            for invalid in (3, 7, 9, 127, 129, True):
                 with self.assertRaises(ValueError):
                     controls.save(dict(controls.values, parallel=invalid))
+
+    def test_radeon_engine_samples_follow_only_the_current_model(self):
+        import sys
+        from unittest.mock import Mock
+
+        from windows import GpuEngines
+
+        pdh = Mock(error=RuntimeError)
+        pdh.GetFormattedCounterArray.return_value = {
+            "pid_123_eng_0_engtype_3D": 2.0,
+            "pid_123_eng_1_engtype_Compute": 47.5,
+            "pid_1234_eng_1_engtype_Compute": 99.0,
+            "pid_123_eng_2": float("nan"),
+        }
+        monitor = GpuEngines()
+        with patch.dict(sys.modules, win32pdh=pdh):
+            self.assertEqual(monitor.sample(123), {})
+            self.assertEqual(monitor.sample(123), {"gpu": 47.5})
+            self.assertEqual(monitor.sample(77), {})
+            pdh.CloseQuery.assert_called_once()
+            self.assertEqual(monitor.sample(77), {})
+            pdh.GetFormattedCounterArray.side_effect = RuntimeError()
+            self.assertEqual(monitor.sample(77), {})
+            self.assertIsNone(monitor.query)
+            self.assertEqual(monitor.sample(None), {})
 
     def test_gpu_target(self):
         with tempfile.TemporaryDirectory() as folder:

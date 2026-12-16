@@ -372,6 +372,45 @@ class CoordinatorRetryTests(unittest.TestCase):
         with self.assertRaisesRegex(SetupError, "429.*7 sekunnin"):
             session._retry_delay(limited())
 
+    def test_large_utf8_window_uses_version_only_and_rejects_oversized_responses(self):
+        import io
+        import json
+
+        from session import _checked_window
+        from worker import Connection
+
+        connection = Connection(URL, ACCESS)
+        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.4"), connection.opener.addheaders)
+        connection.opener = Mock()
+        jobs = [
+            dict(
+                id=f"{i:064x}",
+                lease="b" * 64,
+                text="ä" * 400,
+                steps=4,
+                form="sentence",
+                lang="fi",
+                style="flow",
+                take=1,
+            )
+            for i in range(128)
+        ]
+        body = json.dumps({"tasks": jobs}, ensure_ascii=False).encode()
+        self.assertGreater(len(body), 65536)
+        response = io.BytesIO(body)
+        response.status = 200
+        connection.opener.open.return_value = response
+        self.assertEqual(
+            _checked_window(lambda: connection.post(action="claimWindow")["tasks"]), jobs
+        )
+        request = connection.opener.open.call_args.args[0]
+        self.assertEqual(json.loads(request.data), {"action": "claimWindow"})
+        response = io.BytesIO(b" " * 524289)
+        response.status = 200
+        connection.opener.open.return_value = response
+        with self.assertRaisesRegex(ValueError, "Invalid response"):
+            connection.post(action="claimWindow")
+
     def test_required_update_is_not_a_network_retry_or_a_logout(self):
         from urllib.error import HTTPError
 

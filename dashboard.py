@@ -169,15 +169,20 @@ class Dashboard:
 
         row = tk.Frame(frame, bg=NAVY)
         row.pack(fill="x", pady=(0, 5))
-        self._label(row, "Samanaikaiset äänitykset", size=14, bold=True).pack(side="left")
-        for size in PARALLEL:
+        self._label(row, "Samanaikaiset äänitykset", size=14, bold=True).grid(
+            row=0, column=0, sticky="w"
+        )
+        self._label(row, "64 ja 128 ovat kokeellisia", size=12, color=MINT).grid(
+            row=1, column=0, sticky="w"
+        )
+        for index, size in enumerate(PARALLEL):
             ttk.Radiobutton(
                 row,
                 text=str(size) if size else "Auto",
                 value=size,
                 variable=self.fields["parallel"],
                 command=self.paint_options,
-            ).pack(side="left", padx=5)
+            ).grid(row=index // 5, column=1 + index % 5, sticky="w", padx=5)
 
     def _resource_sliders(self, frame):
         """Bind each draft resource key to one slider and its value label."""
