@@ -93,6 +93,18 @@ Asennus tarvitaan vain kerran. Asennuskansion siirtäminen voi rikkoa virtuaaliy
 1. Avaa `Aanitalkoot-Setup.exe` 64-bittisessä Windowsissa. Valitse NVIDIA tai kokeellinen AMD Radeon. Jos Python 3.12 x64 puuttuu, asennus pyytää luvan sen asentamiseen. Käytä ajantasaista GPU-ajuria. Ohjelmistot ja puhemalli vaativat useita gigatavuja levytilaa ja toimivan verkkoyhteyden.
 2. Avaa Käynnistä-valikosta **RHM Äänitalkoot → Äänitalkoot** ja valitse **Hyväksy ja käynnistä**.
 
+### Jos Windows-asennus epäonnistuu
+
+Lataa uusin asentaja ja käynnistä se uudelleen. Versiosta 1.1.2 alkaen
+asentaja näyttää keskeytyneen vaiheen ja saatavilla olevan virhekoodin.
+Avaa viimeisimmän yrityksen loki painamalla Win + R ja kirjoittamalla
+`%LOCALAPPDATA%\RHM-Aanitalkoot\asennus.log`. Ota viimeiset rivit talteen
+ennen uutta asennusta. Sovelluksen sisäinen päivitys ei vaihda ladattua asentajaa.
+
+Jos Windows estää asentajan käynnistyksen, uutta lokia ei synny.
+Tarkista, löytyykö tiedosto edelleen latauskansiosta, onko sinulla oikeus
+avata se ja näkyykö Windowsin suojaushistoriassa tapahtumaa samalta ajalta.
+
 ### Jos mallin lataus keskeytyy Windowsissa
 
 Avaa **Päivitykset** ja tarkista, että käytössäsi on vähintään versio 1.1.0. Jos käytössä on vanhempi versio, valitse **Tarkista päivitykset** ja **Päivitä nyt** ennen ajon aloittamista.

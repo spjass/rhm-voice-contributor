@@ -241,3 +241,60 @@ def load(reference,report,controls):
         process = self.worker.process
         self.worker.close()
         self.assertIsNotNone(process.poll())
+
+
+class WindowsInstallerTests(unittest.TestCase):
+    def test_log_keeps_stage_and_code_but_excludes_raw_pip_output(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        import install
+
+        def fail(gpu, report):
+            report("PyTorchin asennus")
+            install.pip("install", "test")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "asennus.log"
+            path.write_text("Alku\r\n", encoding="utf-16")
+            process = Mock(stdout=io.BytesIO(b"ERROR: [WinError 5] secret_token"))
+            process.wait.return_value = 7
+            with (
+                patch.object(install, "install", fail),
+                patch.object(install.sys, "platform", "win32"),
+                patch.object(install.sys, "stdout", None),
+                patch.object(subprocess, "Popen") as popen,
+            ):
+                popen.return_value.__enter__.return_value = process
+                self.assertEqual(install.run_logged("nvidia", path), 1)
+            log = path.read_text(encoding="utf-16")
+            self.assertTrue(log.startswith("Alku\nPyTorchin asennus\n"))
+            self.assertIn("PyTorchin asennus — Käyttö estettiin", log)
+            self.assertIn("pip 7", log)
+            self.assertNotIn("secret_token", log)
+
+    def test_unavailable_log_preserves_result(self):
+        import tempfile
+        from pathlib import Path
+
+        import install
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(install, "install") as run:
+            self.assertEqual(install.run_logged("amd", Path(directory)), 0)
+            run.side_effect = SystemExit("GPU unavailable")
+            self.assertEqual(install.run_logged("amd", Path(directory)), 1)
+
+    def test_diagnostics(self):
+        from install import failure_reason
+
+        for error, text in (
+            (OSError(28, "disk"), "Levytila"),
+            (PermissionError("[WinError 32]"), "käytössä"),
+            (TimeoutError(), "Yhteys"),
+            (RuntimeError("certificate_verify_failed"), "TLS"),
+            (RuntimeError("Tuettua näytönohjainta ei löytynyt."), "GPU"),
+            (RuntimeError("no matching distribution"), "ohjelmistopakettia"),
+        ):
+            with self.subTest(error=error):
+                self.assertIn(text, failure_reason(error))

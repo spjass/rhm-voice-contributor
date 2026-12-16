@@ -18,6 +18,42 @@ Var GPU
 Var Nvidia
 Var Radeon
 Var Python
+Var Stage
+Var Reason
+Var LogPath
+Var LogHint
+Var LogFile
+Var LogLine
+
+; Keep the log closed between writes so install.py can append its own stages.
+Function LogStage
+  DetailPrint "$Stage"
+  StrCmp $LogPath "" logDone
+  ClearErrors
+  FileOpen $LogFile "$LogPath" a
+  IfErrors logFailed
+  FileSeek $LogFile 0 END
+  FileWriteUTF16LE $LogFile "$Stage$\r$\n"
+  FileClose $LogFile
+  IfErrors logFailed logDone
+  logFailed:
+    StrCpy $LogPath ""
+    StrCpy $LogHint "Lokia ei voitu kirjoittaa. Tarkista levytila ja käyttöoikeudet."
+  logDone:
+  ClearErrors
+FunctionEnd
+
+!macro Stage label
+  StrCpy $Stage "${label}"
+  Call LogStage
+!macroend
+
+Function ShowFailure
+  StrCpy $Stage "$Stage$\r$\n$Reason"
+  Call LogStage
+  MessageBox MB_ICONSTOP "Asennus epäonnistui.$\r$\n$Stage$\r$\n$\r$\n$LogHint"
+  SetErrorLevel 1
+FunctionEnd
 
 Page custom ChooseGPU SaveGPU
 !insertmacro MUI_PAGE_INSTFILES
@@ -31,7 +67,13 @@ Page custom ChooseGPU SaveGPU
 !insertmacro MUI_LANGUAGE "Finnish"
 
 Function OpenClient
+  ClearErrors
   Exec '"$INSTDIR\.venv\Scripts\pythonw.exe" "$INSTDIR\launcher.py"'
+  IfErrors 0 opened
+    StrCpy $Stage "Asennus valmistui, mutta sovelluksen käynnistys estyi."
+    Call LogStage
+    MessageBox MB_ICONSTOP "$Stage$\r$\nTarkista Windowsin suojaushistoria ja tiedostojen käyttöoikeudet.$\r$\n$LogHint"
+  opened:
 FunctionEnd
 
 ; Both installation and removal must wait until the worker releases its model.
@@ -103,22 +145,42 @@ Function FindPython
 FunctionEnd
 
 Section "Äänitalkoot"
+  StrCpy $LogPath "$LOCALAPPDATA\RHM-Aanitalkoot\asennus.log"
+  StrCpy $LogHint "Asennusloki löytyy tiedostosta$\r$\n$LogPath"
+  CreateDirectory "$LOCALAPPDATA\RHM-Aanitalkoot"
+  ClearErrors
+  FileOpen $LogFile "$LogPath" w
+  IfErrors noLog
+  FileWriteUTF16LE /BOM $LogFile "RHM Äänitalkoot 1.1.2$\r$\n"
+  FileClose $LogFile
+  IfErrors noLog haveLog
+  noLog:
+    StrCpy $LogPath ""
+    StrCpy $LogHint "Lokia ei voitu luoda. Tarkista levytila ja käyttöoikeudet."
+  haveLog:
+  !insertmacro Stage "Python 3.12 x64 -asennuksen tarkistus"
   Call FindPython
   IfFileExists "$Python" pythonReady
   MessageBox MB_YESNO|MB_ICONQUESTION "Asennetaanko Python 3.12.10 (64-bittinen) Windows-käyttäjällesi? Python jää käyttöön, jos poistat Äänitalkoot." IDYES installPython
   Abort
   installPython:
+  !insertmacro Stage "Python 3.12.10 x64 -asennus"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File "build/python.exe"
   ClearErrors
   ExecWait '"$PLUGINSDIR\python.exe" /passive InstallAllUsers=0 Include_launcher=0 Include_test=0 Include_tcltk=1 Include_pip=1 PrependPath=0' $0
-  IfErrors failed
-  IntCmp $0 0 +2
+  IfErrors launchFailed
+  IntCmp $0 0 pythonInstalled
+  StrCpy $Reason "Python-asentajan paluukoodi $0. Tarkista Pythonin asennus ja yritä uudelleen."
   Goto failed
+  pythonInstalled:
   Call FindPython
-  IfFileExists "$Python" pythonReady failed
+  IfFileExists "$Python" pythonReady
+  StrCpy $Reason "Pythonin polkua ei löytynyt asennuksen jälkeen. Tarkista Python 3.12 x64."
+  Goto failed
   pythonReady:
+  !insertmacro Stage "Sovellustiedostojen ja poistotyökalun asennus"
   SetOutPath "$INSTDIR"
   File "launcher.py"
   File "updates.py"
@@ -149,25 +211,50 @@ Section "Äänitalkoot"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\voice.ico"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  DetailPrint "Valmistellaan Python-ympäristöä…"
+  IfErrors fileFailed
+  !insertmacro Stage "Python-virtuaaliympäristön luonti"
   ClearErrors
   ExecWait '"$Python" -m venv "$INSTDIR\.venv"' $0
-  IfErrors failed
-  IntCmp $0 0 +2
+  IfErrors launchFailed
+  IntCmp $0 0 environmentReady
+  StrCpy $Reason "Pythonin paluukoodi $0. Tarkista levytila, kirjoitusoikeudet ja Pythonin venv- ja pip-asennus."
   Goto failed
-  DetailPrint "Ladataan ohjelmistot ja puhemalli. Lataus voi kestää pitkään."
+  environmentReady:
+  !insertmacro Stage "Ohjelmistojen ja puhemallin asennus"
   ClearErrors
-  ExecWait '"$INSTDIR\.venv\Scripts\python.exe" "$INSTDIR\install.py" $GPU' $0
+  ExecWait '"$INSTDIR\.venv\Scripts\python.exe" "$INSTDIR\install.py" $GPU --log' $0
+  IfErrors launchFailed
+  IntCmp $0 0 packagesReady
+  StrCpy $Reason "Asennusohjelman paluukoodi $0."
+  ; A native crash may leave only the last phase. Never execute log contents.
+  StrCmp $LogPath "" failed
+  FileOpen $LogFile "$LogPath" r
   IfErrors failed
-  IntCmp $0 0 +2
+  nextLine:
+    ClearErrors
+    FileReadUTF16LE $LogFile $LogLine
+    IfErrors endLog
+    StrCpy $Stage $LogLine
+    Goto nextLine
+  endLog:
+  FileClose $LogFile
   Goto failed
+  packagesReady:
+  !insertmacro Stage "Käynnistä-valikon pikakuvakkeiden luonti"
   CreateDirectory "$SMPROGRAMS\${APP}"
   CreateShortcut "$SMPROGRAMS\${APP}\Äänitalkoot.lnk" "$INSTDIR\.venv\Scripts\pythonw.exe" '"$INSTDIR\launcher.py"' "$INSTDIR\voice.ico"
   CreateShortcut "$SMPROGRAMS\${APP}\Testaa näytönohjain.lnk" "$INSTDIR\Test.cmd" "" "$INSTDIR\voice.ico"
   CreateShortcut "$SMPROGRAMS\${APP}\Poista Äänitalkoot.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe"
+  IfErrors fileFailed
+  !insertmacro Stage "Asennus valmis."
   Goto done
+  launchFailed:
+  StrCpy $Reason "Ohjelmaa ei voitu käynnistää. Tarkista tiedoston sijainti, käyttöoikeudet ja Windowsin suojaushistoria."
+  Goto failed
+  fileFailed:
+  StrCpy $Reason "Tiedoston tai asetuksen tallennus epäonnistui. Tarkista levytila ja käyttöoikeudet."
   failed:
-  MessageBox MB_ICONSTOP "Asennus epäonnistui. Tarkista näytönohjaimen ajuri, verkkoyhteys ja levytila. Voit ajaa asennuksen uudelleen."
+  Call ShowFailure
   Abort
   done:
 SectionEnd

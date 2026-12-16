@@ -15,6 +15,8 @@ Rinnakkaisuusasetus, nopeusmittari ja automaattisen eräkoon vertailut pysyvät 
 
 Sovellus mittaa resursseja ikkunan ollessa auki, myös pienennettynä ja tauolla. GPU:n käyttöaste, lämpö ja teho voivat sisältää muiden ohjelmien kuormaa. Laitteesta riippuen osa mittauksista puuttuu. CPU ja RAM koskevat sovelluksen prosessia. Verkkoliikennemittari laskee työpyyntöjen ja vastausten sisältötavuja. Historiaan ei tallenneta käyttäjätunnusta, tehtävätekstejä, kirjautumisavaimia tai ääniä.
 
+Windows-asentaja tallentaa viimeisimmän asennusyrityksen tiedostoon `%LOCALAPPDATA%\RHM-Aanitalkoot\asennus.log`. Loki sisältää asentajan version, työvaiheet (myös valitun NVIDIA- tai AMD-ohjelmiston), virhetyypin, mahdollisen paluukoodin ja toimintaohjeet. Lokiin ei tallenneta näytönohjaimen mallia, resurssimittauksia, kirjautumistietoja tai komentojen raakatulosteita. Lokia ei lähetetä palvelimelle. Uusi asennus korvaa lokin ja sovelluksen poisto poistaa sen.
+
 Mittaukset säilyvät resources.sqlite-tiedostossa. Yli 30 vrk vanhat rivit poistetaan seuraavan käynnistyksen tai tallennuksen yhteydessä. Historia-välilehdellä voit poistaa mittaukset heti. Asetukset (limits.json) ja laskurit (counts.sqlite) jäävät talteen, kunnes poistat ne. Tiedostot ovat käyttöjärjestelmän käyttäjäkohtaisia. Saman käyttöjärjestelmätilin käyttäjät voivat nähdä ne myös RHM-tilin vaihtuessa. Käyttäjätilisi varmuuskopiointi voi tehdä niistä kopioita.
 
 Windows   %LOCALAPPDATA%\RHM-Aanitalkoot
