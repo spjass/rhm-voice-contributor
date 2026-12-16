@@ -11,7 +11,7 @@ from desktop import WINDOWS, data_dir, signal_running
 
 ROOT = Path(__file__).resolve().parent
 FILES = """TIETOSUOJA.md browser_login.py dashboard.py resources_local.py README.md LICENSE
-THIRD_PARTY.md contributor.pyw check_gpu.py client.py desktop.py device.py install.py
+THIRD_PARTY.md contributor.pyw check_gpu.py client.py desktop.py device.py amd_setup.py install.py
 session.py synthesis.py totals.py worker.py aanitalkoot.sh Asenna.command Kaynnista.command
 Testaa.command Poista.command launcher.py updates.py update_panel.py""".split()
 

@@ -298,3 +298,106 @@ class WindowsInstallerTests(unittest.TestCase):
         ):
             with self.subTest(error=error):
                 self.assertIn(text, failure_reason(error))
+
+
+class RadeonSetupTests(unittest.TestCase):
+    def test_navi_device_name_is_fallback_only(self):
+        torch = Mock()
+        torch.cuda.get_device_properties.return_value.gcnArchName = ""
+        torch.cuda.get_device_name.return_value = "AMD Radeon RX 6800 XT"
+        self.assertTrue(synthesis.uses_navi21(torch))
+        torch.cuda.get_device_properties.return_value.gcnArchName = "gfx1100"
+        self.assertFalse(synthesis.uses_navi21(torch))
+
+    def test_selects_navi21_packages(self):
+        import amd_setup
+
+        for name in ("AMD Radeon RX 6800 XT", "RX 6900XT", "RX 6950 XT", "RX 6800"):
+            self.assertTrue(synthesis.navi21(name))
+        for name in ("RX 6800M", "RX 7800 XT", "RX 6700 XT"):
+            self.assertFalse(synthesis.navi21(name))
+        for mode in ("amd", "gfx1030"):
+            pip = Mock()
+            with patch.object(amd_setup, "detect_navi21", return_value=True):
+                self.assertTrue(amd_setup.install_amd(mode, pip, Mock()))
+            self.assertIn("torch[device-gfx1030]==2.14.0+rocm10.2.0", pip.call_args.args)
+            self.assertIn("rocm==10.2.0", pip.call_args.args)
+
+    def test_legacy_meta_package_is_source_archive(self):
+        import amd_setup
+        import install
+
+        pip = Mock()
+        with patch.object(amd_setup, "detect_navi21", return_value=False):
+            self.assertFalse(amd_setup.install_amd("amd", pip, Mock()))
+        self.assertEqual(pip.call_args_list[0].args[-1], amd_setup.LEGACY + "rocm-7.2.1.tar.gz")
+        self.assertIn("404", install.failure_reason(RuntimeError("HTTP error 404")))
+
+    def test_copy_only_verified_sdk_files(self):
+        import tempfile
+        from base64 import urlsafe_b64encode
+        from pathlib import Path
+
+        import amd_setup
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source"
+            destination = Path(folder) / "private"
+            destination.mkdir()
+            digest = urlsafe_b64encode(hashlib.sha256(b"metadata").digest()).decode().rstrip("=")
+            for name in amd_setup.SDK:
+                meta = source / f"{name}-10.2.0.dist-info"
+                meta.mkdir(parents=True)
+                (meta / "METADATA").write_bytes(b"metadata")
+                record = meta / "RECORD"
+                rows = f"{meta.name}/METADATA,sha256={digest},8\n{meta.name}/RECORD,,\n"
+                record.write_text(rows)
+            (source / "private.txt").write_text("do not copy")
+            for bad in (rows + "../private.txt,,\n", rows.replace(digest, "bad")):
+                record.write_text(bad)
+                with self.assertRaises(ValueError):
+                    amd_setup.copy_sdk(source, destination)
+                self.assertFalse(list(destination.iterdir()))
+            record.write_text(rows)
+            self.assertTrue(amd_setup.copy_sdk(source, destination))
+            self.assertFalse(amd_setup.copy_sdk(source, destination))
+            self.assertFalse((destination / "private.txt").exists())
+            self.assertEqual((destination / meta.name / "METADATA").read_bytes(), b"metadata")
+            self.assertEqual(record.read_text(), rows)
+
+    def test_gpu_must_compute_before_download(self):
+        import sys
+        from unittest.mock import MagicMock
+
+        import install
+
+        torch = MagicMock()
+        torch.version.hip = "10.2"
+        torch.cuda.get_device_properties.return_value.gcnArchName = "gfx1030:xnack-"
+        hub = Mock()
+        with (
+            patch.dict(
+                sys.modules,
+                {"torch": torch, "huggingface_hub": hub, "voxcpm": Mock(), "torchaudio": Mock()},
+            ),
+            patch.object(sys, "platform", "win32"),
+            patch.object(sys, "version_info", (3, 12)),
+            patch.object(sys, "prefix", "test"),
+            patch("platform.machine", return_value="AMD64"),
+            patch.dict(install.os.environ),
+            patch.object(install, "pip") as pip,
+        ):
+            torch.ones.side_effect = RuntimeError("kernel")
+            with self.assertRaisesRegex(install.SetupError, "laskentatesti"):
+                install.install("gfx1030", Mock())
+            hub.snapshot_download.assert_not_called()
+            self.assertIn("torch==2.14.0+rocm10.2.0", pip.call_args_list[1].args)
+            torch.ones.side_effect = None
+            result = torch.ones.return_value.__matmul__.return_value.cpu.return_value
+            result.__eq__.return_value.all.return_value.item.return_value = True
+            install.install("gfx1030", Mock())
+            hub.snapshot_download.assert_called_once()
+            torch.cuda.get_device_properties.return_value.gcnArchName = "gfx1100"
+            with self.assertRaisesRegex(install.SetupError, "arkkitehtuuri"):
+                install.install("gfx1030", Mock())
+            hub.snapshot_download.assert_called_once()

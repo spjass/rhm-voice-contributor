@@ -27,6 +27,22 @@ def accelerator(torch):
     raise RuntimeError("Tuettua näytönohjainta ei löytynyt.")
 
 
+def navi21(name):
+    """Recognize desktop Navi 21 models before any PyTorch runtime is present."""
+    return bool(re.search(r"\bRX\s*(?:6800|6900|6950)\s*(?:XT)?\b", name, re.I))
+
+
+def uses_navi21(torch):
+    """Read the actual HIP target, including builds that suffix it with feature flags."""
+    if not torch.version.hip:
+        return False
+    props = torch.cuda.get_device_properties(0)
+    target = getattr(props, "gcnArchName", "")
+    if target:
+        return target.split(":")[0] == "gfx1030"
+    return navi21(torch.cuda.get_device_name(0))
+
+
 def _batch_prompt(tts, cache, jobs):
     """Build a causal right-padded prefix and independent limits per utterance."""
     import torch
@@ -196,7 +212,7 @@ class ModelIntegrityError(ValueError):
     """The local model does not match the pinned snapshot."""
 
 
-def _stream_weights(torch, device, report):
+def _stream_weights(torch, device, report, fp32=False):
     """Copy the pinned BF16 tensors to device one at a time without mmap.
 
     Check the exact header before using any shape or offset. The blocking
@@ -222,9 +238,9 @@ def _stream_weights(torch, device, report):
             if source.readinto(data) != len(data):
                 raise ModelIntegrityError
             digest.update(data)
-            weights[name] = (
-                torch.frombuffer(data, dtype=torch.bfloat16).reshape(spec["shape"]).to(device)
-            )
+            tensor = torch.frombuffer(data, dtype=torch.bfloat16).reshape(spec["shape"])
+            weights[name] = tensor.float().to(device) if fp32 else tensor.to(device)
+            del tensor
             del data
         if source.read(1) or digest.hexdigest() != _WEIGHTS_SHA:
             raise ModelIntegrityError
@@ -246,6 +262,10 @@ def _load_streamed_model(torch, device, report):
     config = VoxCPMConfig.model_validate_json(
         (model_path / "config.json").read_text(encoding="utf-8")
     )
+    # RDNA 2 lacks native BF16 matrix operations. Match the caches and parameters.
+    fp32 = uses_navi21(torch)
+    if fp32:
+        config.dtype = "float32"
     report("Alustetaan tekstinkäsittelyä…")
     tokenizer = LlamaTokenizerFast.from_pretrained(str(model_path), local_files_only=True)
     report("Ladataan äänikoodekkia…")
@@ -262,7 +282,7 @@ def _load_streamed_model(torch, device, report):
         model = VoxCPM2Model(config, tokenizer, vae, device=device)
     model.to(get_dtype(model.config.dtype))
     model.audio_vae.float()
-    weights = _stream_weights(torch, device, report)
+    weights = _stream_weights(torch, device, report, fp32)
     report("Liitetään mallipainoja…")
     for name, value in checkpoint.get("state_dict", checkpoint).items():
         weights["audio_vae." + name] = value
@@ -319,7 +339,11 @@ def load(reference, report, controls=None):
 
     configure()
     report("Ladataan mallia · " + name)
-    if sys.platform == "win32" and device == "cuda" and not torch.version.hip:
+    if (
+        sys.platform == "win32"
+        and device == "cuda"
+        and (not torch.version.hip or uses_navi21(torch))
+    ):
         os.environ["TOKENIZERS_PARALLELISM"] = "false"
         threads = torch.get_num_threads()
         try:

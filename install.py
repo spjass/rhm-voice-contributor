@@ -7,9 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from synthesis import accelerator, model_path, revision
-
-base = "https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/"
+from amd_setup import install_amd
+from synthesis import accelerator, model_path, revision, uses_navi21
 
 
 def pip(*args):
@@ -55,15 +54,10 @@ def _file_failure(error, detail, win):
     return None
 
 
-def failure_reason(error):
-    """Classify a local failure without returning raw exception or pip text."""
-    detail = str(error).lower()
-    if isinstance(error, subprocess.CalledProcessError):
-        detail = (error.output or b"").decode("utf-8", "ignore").lower()
-    win = getattr(error, "winerror", None)
-    reason = _file_failure(error, detail, win)
-    if reason:
-        return reason
+def _download_failure(error, detail):
+    """Recognize common network and resolver errors without disclosing URLs."""
+    if "404 client error" in detail or "http error 404" in detail:
+        return "Ohjelmistopakettia ei löydy latauspalvelusta (HTTP 404)."
     if "certificate_verify_failed" in detail or "certificate verify failed" in detail:
         return "Latauspalvelun TLS-varmennetta ei voitu vahvistaa. Tarkista kellonaika ja verkko."
     if isinstance(error, (TimeoutError, ConnectionError)) or any(
@@ -72,6 +66,23 @@ def failure_reason(error):
         return "Yhteys latauspalveluun epäonnistui. Tarkista verkkoyhteys ja yritä uudelleen."
     if "no matching distribution" in detail or "resolutionimpossible" in detail:
         return "Yhteensopivaa ohjelmistopakettia ei löytynyt. Tarkista Python 3.12 x64."
+    return None
+
+
+def failure_reason(error):
+    """Classify a local failure without returning raw exception or pip text."""
+    if isinstance(error, SetupError):
+        return str(error)
+    detail = str(error).lower()
+    if isinstance(error, subprocess.CalledProcessError):
+        detail = (error.output or b"").decode("utf-8", "ignore").lower()
+    win = getattr(error, "winerror", None)
+    reason = _file_failure(error, detail, win)
+    if reason:
+        return reason
+    reason = _download_failure(error, detail)
+    if reason:
+        return reason
     if "tuettua näytönohjainta" in detail or "gpu unavailable" in detail:
         return "PyTorch ei tunnista valittua GPU:ta. Tarkista näytönohjainvalinta ja ajuri."
     if isinstance(error, ImportError) or win in (126, 127, 1114):
@@ -115,15 +126,45 @@ def run_logged(gpu, path):
     return 0
 
 
+class SetupError(RuntimeError):
+    """Fixed local diagnostic without exception details or device identifiers."""
+
+
+def check_compute(torch, amd, navi, report):
+    """Verify the actual runtime and execute GPU arithmetic before downloading weights."""
+    device, name = accelerator(torch)
+    if bool(torch.version.hip) != amd:
+        raise SetupError(
+            "PyTorch ei tunnista valittua GPU-alustaa. Tarkista ajuri ja asennusvalinta."
+        )
+    if amd and uses_navi21(torch) != navi:
+        raise SetupError(
+            "GPU-arkkitehtuuri ei vastaa pakettia. Tarkista gfx1030-valinta ja oletusnäytönohjain."
+        )
+    if sys.platform != "win32":
+        print(name)
+    report("GPU-laskentatesti ennen mallin latausta")
+    try:
+        # Moving the result to the host also waits for asynchronous kernel errors.
+        matrix = torch.ones((32, 32), device=device, dtype=torch.float32)
+        result = (matrix @ matrix).cpu()
+        if not (result == 32).all().item():
+            raise ValueError
+    except Exception as error:
+        raise SetupError(
+            "GPU-laskentatesti epäonnistui. Tarkista ajuri ja näytönohjaimen tuki."
+        ) from error
+
+
 def install(gpu, report=print):
     """Install the selected GPU stack and download the pinned model into the app.
 
-    The gpu argument is nvidia, amd or mps. Reject unsupported platform pairs
+    The gpu argument is nvidia, amd, gfx1030, reuse or mps. Reject unsupported platform pairs
     and system interpreters before invoking pip. Report each phase before starting it.
     """
     report("Python-ympäristön tarkistus")
     supported = {
-        ("win32", "amd64"): ("nvidia", "amd"),
+        ("win32", "amd64"): ("nvidia", "amd", "gfx1030", "reuse"),
         ("darwin", "arm64"): ("mps",),
         ("linux", "x86_64"): ("nvidia",),
     }
@@ -135,18 +176,10 @@ def install(gpu, report=print):
         raise SystemExit("Tarkista Python 3.11/3.12, virtuaaliympäristö, käyttöjärjestelmä ja GPU.")
     os.environ["HF_HOME"] = str(model_path / ".hf")
     os.environ.update(HF_HUB_DISABLE_TELEMETRY="1", GRADIO_ANALYTICS_ENABLED="False")
-    if gpu == "amd":
-        report("AMD ROCm -kirjastojen lataus")
-        sdk = ["rocm_sdk_core", "rocm_sdk_devel", "rocm_sdk_libraries_custom", "rocm"]
-        pip("install", *[base + name + "-7.2.1-py3-none-win_amd64.whl" for name in sdk])
-        report("PyTorchin AMD-version asennus")
-        pip(
-            "install",
-            *[
-                base + name + "%2Brocm7.2.1-cp312-cp312-win_amd64.whl"
-                for name in ["torch-2.9.1", "torchaudio-2.9.1", "torchvision-0.24.1"]
-            ],
-        )
+    amd = gpu in ("amd", "gfx1030", "reuse")
+    navi = False
+    if amd:
+        navi = install_amd(gpu, pip, report)
     elif gpu == "nvidia":
         report("PyTorchin NVIDIA CUDA -version asennus")
         pip(
@@ -163,6 +196,17 @@ def install(gpu, report=print):
         if sys.platform == "win32"
         else ["keyring==25.6.0"]
     )
+    # Keep AMD local version tags pinned while resolving VoxCPM dependencies.
+    stack = (
+        (
+            "torch==2.14.0+rocm10.2.0",
+            "torchaudio==2.11.0.3+rocm10.2.0",
+            "torchvision==0.29.0+rocm10.2.0",
+            "torchcodec==0.16.0",
+        )
+        if navi
+        else ("torch==2.9.1", "torchaudio==2.9.1", "torchvision==0.24.1", "torchcodec==0.9.0")
+    )
     pip(
         "install",
         "certifi",
@@ -170,11 +214,8 @@ def install(gpu, report=print):
         "psutil==7.0.0",
         *desktop,
         "voxcpm==2.0.3",
-        "torchcodec==0.9.0",
         "transformers==4.57.6",
-        "torch==2.9.1",
-        "torchaudio==2.9.1",
-        "torchvision==0.24.1",
+        *stack,
     )
     report("Ohjelmistopakettien yhteensopivuuden tarkistus")
     pip("check")
@@ -182,11 +223,10 @@ def install(gpu, report=print):
     import torch
 
     report("Näytönohjaimen tarkistus")
-    _, name = accelerator(torch)
-    if bool(torch.version.hip) != (gpu == "amd"):
-        raise SystemExit("GPU unavailable. Check your GPU and driver.")
-    if sys.platform != "win32":
-        print(name)
+    check_compute(torch, amd, navi, report)
+    report("Torchaudion käynnistys")
+    import torchaudio  # noqa: F401
+
     # Fail before downloading the weights if the installed runtime cannot import the model.
     report("VoxCPM:n käynnistys")
     from huggingface_hub import snapshot_download

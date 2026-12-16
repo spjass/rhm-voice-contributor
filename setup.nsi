@@ -17,6 +17,8 @@ ShowInstDetails show
 Var GPU
 Var Nvidia
 Var Radeon
+Var Navi
+Var Reuse
 Var Python
 Var Stage
 Var Reason
@@ -49,9 +51,11 @@ FunctionEnd
 !macroend
 
 Function ShowFailure
-  StrCpy $Stage "$Stage$\r$\n$Reason"
+  ; The last stage is already in the log, including any Python diagnostic.
+  StrCpy $LogLine $Stage
+  StrCpy $Stage $Reason
   Call LogStage
-  MessageBox MB_ICONSTOP "Asennus epäonnistui.$\r$\n$Stage$\r$\n$\r$\n$LogHint"
+  MessageBox MB_ICONSTOP "Asennus epäonnistui.$\r$\n$LogLine$\r$\n$Reason$\r$\n$\r$\n$LogHint"
   SetErrorLevel 1
 FunctionEnd
 
@@ -117,9 +121,13 @@ Function ChooseGPU
   Pop $0
   ${NSD_CreateRadioButton} 0 34u 100% 15u "NVIDIA GeForce – CUDA"
   Pop $Nvidia
-  ${NSD_CreateRadioButton} 0 54u 100% 15u "AMD Radeon – ROCm (kokeellinen, Windows 11)"
+  ${NSD_CreateRadioButton} 0 51u 100% 15u "AMD Radeon – automaattinen (Windows 11, kokeellinen)"
   Pop $Radeon
-  ${NSD_CreateLabel} 0 82u 100% 52u "Asennus koskee omaa Windows-käyttäjääsi. Jos Python 3.12 puuttuu, sen asennus pyytää erillisen vahvistuksen.$\r$\n$\r$\nÄänien luonti käynnistyy vain omalla suostumuksellasi."
+  ${NSD_CreateRadioButton} 0 68u 100% 15u "AMD RX 6800 / 6900 / 6950 XT – gfx1030 (ROCm 10.2.0)"
+  Pop $Navi
+  ${NSD_CreateRadioButton} 0 85u 100% 15u "gfx1030 – kopioi SDK omasta luotetusta Python-ympäristöstä"
+  Pop $Reuse
+  ${NSD_CreateLabel} 0 106u 100% 32u "Asennus koskee Windows-käyttäjääsi. Python 3.12:n asennus pyytää luvan erikseen. Äänien luonti alkaa vain suostumuksellasi."
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -127,10 +135,16 @@ FunctionEnd
 Function SaveGPU
   ${NSD_GetState} $Nvidia $0
   ${NSD_GetState} $Radeon $1
+  ${NSD_GetState} $Navi $2
+  ${NSD_GetState} $Reuse $3
   ${If} $0 == ${BST_CHECKED}
     StrCpy $GPU "nvidia"
   ${ElseIf} $1 == ${BST_CHECKED}
     StrCpy $GPU "amd"
+  ${ElseIf} $2 == ${BST_CHECKED}
+    StrCpy $GPU "gfx1030"
+  ${ElseIf} $3 == ${BST_CHECKED}
+    StrCpy $GPU "reuse"
   ${Else}
     MessageBox MB_ICONINFORMATION "Valitse näytönohjain."
     Abort
@@ -151,7 +165,7 @@ Section "Äänitalkoot"
   ClearErrors
   FileOpen $LogFile "$LogPath" w
   IfErrors noLog
-  FileWriteUTF16LE /BOM $LogFile "RHM Äänitalkoot 1.1.2$\r$\n"
+  FileWriteUTF16LE /BOM $LogFile "RHM Äänitalkoot 1.1.3$\r$\n"
   FileClose $LogFile
   IfErrors noLog haveLog
   noLog:
@@ -190,6 +204,7 @@ Section "Äänitalkoot"
   File "session.py"
   File "synthesis.py"
   File "install.py"
+  File "amd_setup.py"
   File "uninstall.py"
   File "check_gpu.py"
   File "Test.cmd"
@@ -287,6 +302,7 @@ Section "Uninstall"
   Delete "$INSTDIR\session.py"
   Delete "$INSTDIR\synthesis.py"
   Delete "$INSTDIR\install.py"
+  Delete "$INSTDIR\amd_setup.py"
   Delete "$INSTDIR\check_gpu.py"
   Delete "$INSTDIR\Test.cmd"
   Delete "$INSTDIR\device.py"

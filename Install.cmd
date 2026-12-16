@@ -4,10 +4,18 @@ cd /d "%~dp0"
 echo Retro Hockey Manager - Aanitalkoot
 echo Asennus lataa Python-paketit ja VoxCPM2-mallin. Varaa useita gigatavuja.
 echo Edellyttaa Python 3.12 x64 -asennusta ja ajantasaista GPU-ajuria.
-choice /c NAP /m "N = NVIDIA, A = AMD Radeon kokeellinen, P = Peruuta"
+choice /c NAGKP /m "N = NVIDIA, A = AMD auto, G = gfx1030, K = kopioi luotettu gfx1030 SDK, P = Peruuta"
 if "%errorlevel%"=="1" goto nvidia
 if "%errorlevel%"=="2" goto amd
+if "%errorlevel%"=="3" goto gfx
+if "%errorlevel%"=="4" goto reuse
 exit /b
+:gfx
+set "GPU=gfx1030"
+goto install
+:reuse
+set "GPU=reuse"
+goto install
 :nvidia
 set "GPU=nvidia"
 goto install

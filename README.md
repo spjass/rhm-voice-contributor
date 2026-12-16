@@ -93,6 +93,19 @@ Asennus tarvitaan vain kerran. Asennuskansion siirtäminen voi rikkoa virtuaaliy
 1. Avaa `Aanitalkoot-Setup.exe` 64-bittisessä Windowsissa. Valitse NVIDIA tai kokeellinen AMD Radeon. Jos Python 3.12 x64 puuttuu, asennus pyytää luvan sen asentamiseen. Käytä ajantasaista GPU-ajuria. Ohjelmistot ja puhemalli vaativat useita gigatavuja levytilaa ja toimivan verkkoyhteyden.
 2. Avaa Käynnistä-valikosta **RHM Äänitalkoot → Äänitalkoot** ja valitse **Hyväksy ja käynnistä**.
 
+### AMD Radeon Windowsissa (kokeellinen)
+
+Käytä Windows 11:tä ja yhteensopivaa AMD-ajuria. Windows 10:n Radeon-tukea ei ole varmennettu.
+Lataa uusi asentaja, jos aiempi asennus pysähtyi ROCm-lataukseen. Sovelluksen päivitys ei muuta asentajaa.
+
+- **AMD Radeon – automaattinen** tunnistaa Windowsin ajuritiedoista RX 6800-, 6900- ja 6950 XT -sarjan pöytäkortteja. Muilla korteilla käytetään [ROCm 7.2.1:n Windows-paketteja](https://rocm.docs.amd.com/projects/radeon-ryzen/en/docs-7.2.1/docs/compatibility/compatibilityrad/windows/windows_compatibility.html).
+- **AMD RX 6800 / 6900 / 6950 XT – gfx1030** sopii RX 6800 XT:n testaamiseen suoraan. Asentaja hakee [AMD:n pakettihakemistosta](https://stable.repo.amd.com/rocm/whl-next/) ROCm 10.2.0:n, PyTorch 2.14:n ja gfx1030-kirjastot sovelluksen omaan Python-ympäristöön. PyTorchia ei tarvitse asentaa etukäteen.
+- **gfx1030 – kopioi SDK** on valinnainen. Valitse vain oma luotettu Python-ympäristösi tai sen `Lib\site-packages`-kansio. Asentaja tarkistaa pipillä asennettujen ROCm 10.2.0 -pakettien (core, libraries ja device-gfx1030) tiedostot niiden omia tarkistussummia vasten ja kopioi ne erilliseen ympäristöön. Alkuperäinen ympäristö säilyy koskemattomana. Pelkkä järjestelmän HIP SDK tai eri versio ei riitä kopiointiin. Jos kopiointi ei onnistu, asentaja hakee puuttuvat paketit AMD:ltä. PyTorch asennetaan aina sovelluksen omaan ympäristöön.
+
+Asentaja tarkistaa PyTorchin oletuslaitteen ja suorittaa matriisilaskun ennen mallin latausta.
+Gfx1030 käyttää mallissa 32-bittisiä liukulukuja, joten muistia kuluu enemmän.
+Laskentatesti ei takaa koko puhemallin toimivuutta. Kokeile asennuksen jälkeen Käynnistä-valikon **Testaa näytönohjain** -toimintoa.
+
 ### Jos Windows-asennus epäonnistuu
 
 Lataa uusin asentaja ja käynnistä se uudelleen. Versiosta 1.1.2 alkaen
@@ -126,7 +139,7 @@ Tarkista, että asennuksesta poistuivat `models/<malliversio>`, `.venv` ja koeot
 
 Lähdekoodista asentamiseen voi käyttää myös `Install.cmd`-komentoa, jos koneella on valmiiksi Python 3.12 x64, Tkinter ja Python-käynnistin. Tällöin `Test.cmd` ja `Start.cmd` avataan lähdekansiosta.
 
-Radeon edellyttää Windows 11:tä ja [AMD:n tukemaa laitetta](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html). Asennus käyttää [ROCm 7.2.1:n Windows-paketteja](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/install/installrad/windows/install-pytorch.html). PyTorchin laitetuki ei takaa mallin kaikkien laskutoimitusten toimivuutta. Älä jaa mallin ääninäytettä ilman jakeluoikeutta. Vastaanottaja voi käyttää kopiota muuhunkin äänentuotantoon.
+Älä jaa mallin ääninäytettä ilman jakeluoikeutta. Vastaanottaja voi käyttää kopiota muuhunkin äänentuotantoon.
 
 ## Osallistuminen
 

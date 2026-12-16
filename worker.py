@@ -22,7 +22,7 @@ from resources_local import transferred
 from session import GenerationError, pipeline, work
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.2"
+CLIENT_VERSION = "1.1.3"
 
 
 class NoRedirect(HTTPRedirectHandler):

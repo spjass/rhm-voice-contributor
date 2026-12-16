@@ -10,7 +10,7 @@ touch "$app/.aanitalkoot-package"
 # Keep the package marker out of source checkouts. The Unix uninstaller checks it.
 cp TIETOSUOJA.md README.md LICENSE THIRD_PARTY.md aanitalkoot.sh \
   browser_login.py dashboard.py resources_local.py contributor.pyw check_gpu.py \
-  client.py desktop.py device.py install.py session.py synthesis.py totals.py \
+  client.py desktop.py device.py amd_setup.py install.py session.py synthesis.py totals.py \
   launcher.py updates.py update_panel.py uninstall.py worker.py "$app/"
 chmod +x "$app/aanitalkoot.sh"
 (
