@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 ROOT = Path(__file__).resolve().parent
 SLOTS = ROOT / ".aanitalkoot-updates"
-BASE = "1.1.6"
+BASE = "1.1.7"
 PUBLIC_KEY = bytes.fromhex("ae9d1ba2d3e38ecfcf5a8c8a600f40cd1cf6abd4d7f5e54f955568078d80da62")
 REPOSITORY = "https://raw.githubusercontent.com/spjass/rhm-voice-contributor/"
 DOMAIN = b"RHM-Aanitalkoot-v1\x00"

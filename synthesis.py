@@ -10,6 +10,10 @@ from pathlib import Path
 
 from client import prompt
 
+# The wire "steps" field is part of the existing library key (4 for sentences,
+# 8 for names). Do not rewrite it or change the IDs of already recorded lines.
+INFERENCE_STEPS = 12
+
 folder = Path(__file__).resolve().parent
 # Signed releases share the original installation's model and test directory.
 if folder.parent.name == ".aanitalkoot-updates":
@@ -241,16 +245,20 @@ class _LiveBatch:
         """Yield completed audio by input index. None means keep this job leased."""
         import torch
 
-        steps = jobs[0]["steps"]
-        if any(job["steps"] != steps for job in jobs):
-            raise ValueError("Mixed diffusion schedules")
+        library_steps = jobs[0]["steps"]
+        if any(job["steps"] != library_steps for job in jobs):
+            raise ValueError("Mixed library profiles")
         self._admit(jobs)
         tts = self.tts
         while True:
             hidden, residual, positions, condition = self.state
             mu = torch.cat((tts.lm_to_dit_proj(hidden), tts.res_to_dit_proj(residual)), -1)
             condition = tts.feat_decoder(
-                mu=mu, patch_size=tts.patch_size, cond=condition, n_timesteps=steps, cfg_value=2.0
+                mu=mu,
+                patch_size=tts.patch_size,
+                cond=condition,
+                n_timesteps=INFERENCE_STEPS,
+                cfg_value=2.0,
             ).contiguous()
             flags = tts.stop_head(tts.stop_actn(tts.stop_proj(hidden))).argmax(-1).tolist()
             done = []
@@ -296,7 +304,7 @@ def cached_generator(tts, reference):
     live = None
 
     def generate(job):
-        """Render a validated job using its assigned diffusion step count."""
+        """Render a validated job at the same quality setting as the batch path."""
         nonlocal live
         live = None
         audio, _, _ = tts.generate_with_prompt_cache(
@@ -304,7 +312,7 @@ def cached_generator(tts, reference):
             prompt_cache=cache,
             min_len=2,
             max_len=512,
-            inference_timesteps=job["steps"],
+            inference_timesteps=INFERENCE_STEPS,
             cfg_value=2.0,
             retry_badcase=False,
         )

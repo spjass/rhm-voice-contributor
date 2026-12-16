@@ -9,13 +9,17 @@ Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoik
 3. [worker.run](worker.py) luo väliaikaisen kansion. Samassa tiedostossa oleva `_QueueSession` tarkistaa talkoiden tilan, paikalliset rajat ja ääninäytteen. Se päättää myös, milloin virheen jälkeen voi yrittää uudelleen.
 4. [session.pipeline](session.py) käsittelee tehtäviä erissä. Vanhoilla palvelimilla session.work varaa kerrallaan yhden tehtävän. [validate_job](client.py) tarkistaa palvelimelta saadut kentät ennen mallin latausta. Tarkista erityisesti, että tehtävä ei voi määrätä tiedostopolkuja, ajettavaa koodia tai lähetyskohdetta.
 5. [synthesis.load](synthesis.py) palauttaa funktion, joka tuottaa yhden oton tai erän syötteen mukaisessa järjestyksessä. Saman ajon otot käyttävät mallia ja näytteestä laskettuja piirteitä uudelleen. [Controls.wrap](resources_local.py) mittaa laskenta-ajan ja laskee seuraavan sallitun aloitushetken.
-6. [encode_pcm](client.py) muuntaa näytteet 24 kHz:n monoääneksi. [Jobs.submit](worker.py) lähettää tehtävän tunnisteen, varauksen ja äänidatan. Palvelimen kuittaus kertoo vastaanotosta. Pelipaketin julkaisu tapahtuu erikseen.
+6. [encode_pcm](client.py) muuntaa näytteet 24 kHz:n monoääneksi. [Jobs.submit](worker.py) lähettää tehtävän tunnisteen, varauksen ja äänidatan. Lähetyspyyntöön lisätään otsikko `X-Voice-Inference-Steps` samasta vakiosta, jota malli käyttää. Palvelimen kuittaus kertoo vastaanotosta. Pelipaketin julkaisu tapahtuu erikseen.
+
+## Mallin askelmäärä
+
+Yksittäisajot ja eräajot käyttävät samaa `synthesis.INFERENCE_STEPS`-asetusta (12). Jonon `steps`-kenttä kuuluu aiempaan kirjastotunnisteeseen. Se säilyy lauseille arvossa 4 ja nimille arvossa 8. Kentän avulla ajovauhtia verrataan erikseen lauseille ja nimille. Älä muuta varatun tehtävän tunnistetta tai päättele vanhojen tallenteiden todellista askelmäärää pelkästä kentästä.
 
 ## Rinnakkaisajo
 
 Yksi säie omistaa mallin. Enintään neljä taustasäiettä lähettää ottoja. Varausten haku käyttää omaa säiettä. Työjono suodattaa myös haun aikana lähetykseen siirtyneet otot. Yleiskatsauksen paikallinen ajastin laskee päällekkäiset lähetykset vain kerran. Device lukitsee yhteyden avaimen vaihdon ajaksi. Palvelin voi palauttaa myös juuri laskettavat tehtävät, joten sovellus suodattaa ne tunnisteittain. Älä käytä jonosijaa tunnisteena.
 
-[Dynaaminen eräajo](synthesis.py) palauttaa jokaiselle syöteriville joko ääninäytteet tai arvon `None`. Jälkimmäinen tarkoittaa, että otto on kesken. [Työjono](session.py) säilyttää kesken olevat varaukset etusijalla ja täydentää vapaat paikat saman askelmäärän tehtävillä. Tyhjä näytepuskuri tarkoittaa virheellistä ottoa. Sitä ei lähetetä. Palvelin voi muuttaa järjestystä tai antaa saman tekstin uudella varauksella, joten laskentaa jatketaan vain saman tehtävän, varauksen ja syötteen kohdalla.
+[Dynaaminen eräajo](synthesis.py) palauttaa jokaiselle syöteriville joko ääninäytteet tai arvon `None`. Jälkimmäinen tarkoittaa, että otto on kesken. [Työjono](session.py) säilyttää kesken olevat varaukset etusijalla ja täydentää vapaat paikat saman kirjastoprofiilin tehtävillä. Tyhjä näytepuskuri tarkoittaa virheellistä ottoa. Sitä ei lähetetä. Palvelin voi muuttaa järjestystä tai antaa saman tekstin uudella varauksella, joten laskentaa jatketaan vain saman tehtävän, varauksen ja syötteen kohdalla.
 
 Kun rivi valmistuu, molemmista kielimalleista poistetaan sen avain- ja arvovälimuistit. Jäljelle jäävien rivien jatkokohdat, äänipiirteet ja maskit säilyvät. Uudet tekstit alustetaan erikseen ja tulokset palautetaan kutsujan järjestyksessä. [Mallin vertailutesti](test_batch_model.py) täydentää ja järjestää rivejä uudelleen. Voit ajaa sen asennetun sovelluksen Pythonilla asettamalla `RHM_TEST_CONFIG`-muuttujaan mallin `config.json`-tiedoston polun ja `RHM_TEST_DEVICE`-muuttujaan laitteen, esimerkiksi `mps`.
 

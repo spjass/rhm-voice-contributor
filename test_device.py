@@ -92,6 +92,13 @@ class DeviceTests(unittest.TestCase):
             now += delay
 
         def respond(request, timeout):
+            import json
+
+            action = json.loads(request.data)["action"] if request.data else None
+            self.assertEqual(
+                request.get_header("X-voice-inference-steps"),
+                "12" if action == "submit" else None,
+            )
             dispatched.append(now)
             self.assertLessEqual(sum(t > now - 60 for t in dispatched), 240)
             response = io.BytesIO(
@@ -495,7 +502,7 @@ class CoordinatorRetryTests(unittest.TestCase):
         from worker import Connection
 
         connection = Connection(URL, ACCESS)
-        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.6"), connection.opener.addheaders)
+        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.7"), connection.opener.addheaders)
         connection.opener = Mock()
         jobs = [
             dict(

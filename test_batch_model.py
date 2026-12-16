@@ -92,7 +92,7 @@ class BatchModelTests(unittest.TestCase):
                     prompt_cache=cache,
                     min_len=2,
                     max_len=512,
-                    inference_timesteps=4,
+                    inference_timesteps=12,
                     cfg_value=2.0,
                     retry_badcase=False,
                 )[0]

@@ -23,9 +23,10 @@ from browser_login import login
 from client import MAX_WINDOW
 from resources_local import transferred
 from session import GenerationError, pipeline, work
+from synthesis import INFERENCE_STEPS
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.6"
+CLIENT_VERSION = "1.1.7"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -46,7 +47,7 @@ class Jobs:
     def submit(self, job: dict, pcm: bytes) -> None:
         """Upload signed 16-bit PCM bytes for the job's current lease.
 
-        Only the job ID, lease and encoded audio leave the client with this request.
+        The transport adds the actual model step count to submission headers.
         A successful response acknowledges receipt, not publication.
         """
         result = self.post(
@@ -104,6 +105,9 @@ class Connection(Jobs):
             HTTPError: Another HTTP failure requires handling by the caller.
         """
         req = Request(self.url, data=json.dumps(body).encode(), headers=self.headers)
+        if body.get("action") == "submit":
+            # The legacy library key does not encode the current inference setting.
+            req.add_header("X-Voice-Inference-Steps", str(INFERENCE_STEPS))
         transferred(len(req.data))
         try:
             with self.open(req, timeout=30) as response:

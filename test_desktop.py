@@ -142,7 +142,7 @@ class RendererTests(unittest.TestCase):
         self.assertEqual(calls[0]["target_text"], prompt(job))
         self.assertIs(calls[0]["prompt_cache"], calls[1]["prompt_cache"])
         self.assertIsNot(calls[1]["prompt_cache"], calls[2]["prompt_cache"])
-        self.assertEqual([c["inference_timesteps"] for c in calls], [8, 8, 4])
+        self.assertEqual([c["inference_timesteps"] for c in calls], [12, 12, 12])
 
 
 class ModelProcessTests(unittest.TestCase):
