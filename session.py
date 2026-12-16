@@ -303,7 +303,7 @@ class _Transfers:
             if (
                 self.refill is None
                 and self.dirty
-                and (not self.jobs or time.monotonic() >= self.next_refill)
+                and ((not self.jobs and not self.pending) or time.monotonic() >= self.next_refill)
             ):
                 if not ready():
                     return []
@@ -315,7 +315,9 @@ class _Transfers:
                     self.refill.result()
             elif self.pending:
                 with _measure(self.report, "wait"):
-                    wait(self.pending.values(), return_when=FIRST_COMPLETED)
+                    # A drained buffer can otherwise trigger a claim per completed upload.
+                    timeout = max(0, self.next_refill - time.monotonic()) if self.dirty else None
+                    wait(self.pending.values(), timeout=timeout, return_when=FIRST_COMPLETED)
             else:
                 if ready():
                     _claim_job(lambda: None, self.stop, ready, True, self.report)
@@ -339,11 +341,7 @@ class _Transfers:
             if self.stop.is_set() or self.failed.is_set():
                 return
             self.pending[job["id"]] = self.uploads.submit(self._send, job, pcm)
-        if (
-            self.refill is None
-            and self.local_ready()
-            and (not self.jobs or time.monotonic() >= self.next_refill)
-        ):
+        if self.refill is None and self.local_ready() and time.monotonic() >= self.next_refill:
             self._request()
 
 

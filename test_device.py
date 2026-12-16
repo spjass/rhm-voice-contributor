@@ -63,18 +63,89 @@ class DeviceTests(unittest.TestCase):
 
         budget = _RequestWindow()
         stop = Mock()
+        stop.is_set.return_value = False
         stop.wait.return_value = True
         with patch("worker.time.monotonic", return_value=3) as clock:
-            for _ in range(240):
+            for _ in range(budget.LIMIT):
                 budget.acquire(stop)
             stop.wait.assert_not_called()
             clock.return_value = 60
             with self.assertRaises(Stopped):
                 budget.acquire(stop)
-            stop.wait.assert_called_once_with(3)
-            clock.return_value = 63
+            stop.wait.assert_called_once_with(4)
+            clock.return_value = 64
             budget.acquire(stop)
             self.assertEqual(len(budget.requests), 1)
+
+    def test_full_batch_includes_public_requests_login_and_restarted_run(self):
+        import io
+        from unittest.mock import patch
+
+        from worker import Connection, _RequestWindow, campaign
+
+        budget = _RequestWindow()
+        dispatched = []
+        now = 100.0
+
+        def advance(delay):
+            nonlocal now
+            now += delay
+
+        def respond(request, timeout):
+            dispatched.append(now)
+            self.assertLessEqual(sum(t > now - 60 for t in dispatched), 240)
+            response = io.BytesIO(
+                b'{"mode":"running","accepted":true}' if not request.data else b'{"accepted":true}'
+            )
+            response.status = 200
+            return response
+
+        with (
+            patch("worker._coordinator_requests", budget),
+            patch("worker.time.monotonic", side_effect=lambda: now),
+            patch("worker.time.sleep", side_effect=advance),
+            patch("worker.build_opener") as create,
+        ):
+            create.return_value.open.side_effect = respond
+            campaign(URL)
+            conn = Connection(URL, ACCESS)
+            conn.post(action="refresh")
+            conn.post(action="status")
+            conn.post(action="claimWindow")
+            for index in range(256):
+                if index == 128:
+                    conn = Connection(URL, NEXT)
+                    conn.post(action="refresh")
+                conn.submit(dict(id=f"{index:064x}", lease=CODE), b"pcm")
+        self.assertEqual(len(dispatched), 261)
+        self.assertEqual(dispatched.count(100), budget.LIMIT)
+        self.assertEqual(dispatched[-1], 100 + budget.SECONDS)
+
+    def test_retry_after_stops_other_connections_until_longest_deadline(self):
+        from threading import Event
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+
+        from worker import Connection, Stopped, _RequestWindow
+
+        budget = _RequestWindow()
+        stop = Event()
+        with (
+            patch("worker._coordinator_requests", budget),
+            patch("worker.time.monotonic", return_value=10) as clock,
+            patch("worker.build_opener") as create,
+        ):
+            opener = create.return_value
+            opener.open.side_effect = HTTPError(URL, 429, "", {"Retry-After": "9"}, None)
+            with self.assertRaises(HTTPError):
+                Connection(URL, ACCESS).post(action="claimWindow")
+            clock.return_value = 11
+            budget.defer(2)
+            stop.wait = Mock(return_value=True)
+            with self.assertRaises(Stopped):
+                Connection(URL, NEXT, stop=stop).post(action="status")
+            stop.wait.assert_called_once_with(8)
+            opener.open.assert_called_once()
 
     def test_return_after_day(self):
         self.post.side_effect = [FIRST, SECOND, {"task": None}]
@@ -424,7 +495,7 @@ class CoordinatorRetryTests(unittest.TestCase):
         from worker import Connection
 
         connection = Connection(URL, ACCESS)
-        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.5"), connection.opener.addheaders)
+        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.6"), connection.opener.addheaders)
         connection.opener = Mock()
         jobs = [
             dict(

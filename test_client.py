@@ -16,6 +16,36 @@ class ClientTests(unittest.TestCase):
             style="name",
         )
 
+    def test_empty_buffer_coalesces_refills_while_uploads_drain(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from unittest.mock import Mock, patch
+
+        from session import _Transfers
+
+        release = Event()
+        claim = Mock(return_value=[self.job])
+        with (
+            ThreadPoolExecutor(4) as uploads,
+            ThreadPoolExecutor(1) as refills,
+            patch("session.time.monotonic", return_value=10),
+        ):
+            tx = _Transfers(
+                uploads,
+                refills,
+                claim,
+                lambda *_: release.wait(3),
+                Event(),
+                lambda *_: None,
+                lambda: True,
+            )
+            tx.next_refill = 12
+            tx.enqueue([self.job], [b"pcm"])
+            self.assertIsNone(tx.refill)
+            release.set()
+            self.assertEqual(tx.next_jobs(lambda: True), [self.job])
+            claim.assert_called_once()
+
     def test_four_uploads_overlap_refill_and_stale_results_are_excluded(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier, Event

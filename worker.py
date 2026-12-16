@@ -11,7 +11,7 @@ import time
 import wave
 import webbrowser
 from collections import deque
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from threading import Lock
 from urllib.error import HTTPError, URLError
@@ -25,7 +25,7 @@ from resources_local import transferred
 from session import GenerationError, pipeline, work
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.5"
+CLIENT_VERSION = "1.1.6"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -76,12 +76,23 @@ def secure_context():
 class Connection(Jobs):
     """Send bounded JSON requests to one endpoint using a single bearer key."""
 
-    def __init__(self, url, token):
-        """Bind url and token to this transport. Never log the request headers."""
+    def __init__(self, url, token, *, stop=None):
+        """Bind credentials and an optional cancellation event to the transport."""
+        self.stop = stop
         self.url = url
         self.opener = build_opener(NoRedirect(), HTTPSHandler(context=secure_context()))
         self.opener.addheaders = [("User-Agent", f"RHM-Aanitalkoot/{CLIENT_VERSION}")]
         self.headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
+
+    def open(self, request, timeout):
+        """Count each actual coordinator request, including renewals and 401 replays."""
+        _coordinator_requests.acquire(self.stop)
+        try:
+            return self.opener.open(request, timeout=timeout)
+        except HTTPError as error:
+            if error.code == 429:
+                _coordinator_requests.defer(_rate_delay(error))
+            raise
 
     def post(self, **body):
         """Send keyword fields as JSON and return the decoded response.
@@ -95,7 +106,7 @@ class Connection(Jobs):
         req = Request(self.url, data=json.dumps(body).encode(), headers=self.headers)
         transferred(len(req.data))
         try:
-            with self.opener.open(req, timeout=30) as response:
+            with self.open(req, timeout=30) as response:
                 limit = (
                     5600000
                     if body.get("action") == "reference"
@@ -221,7 +232,7 @@ def campaign(url: str) -> dict:
     conn = Connection(url, "0" * 64)
     req = Request(url, headers={**conn.headers, "X-Voice-Availability": "1"}, method="POST")
     try:
-        with conn.opener.open(req, timeout=10) as response:
+        with conn.open(req, timeout=10) as response:
             data = json.loads(response.read(256))
             if not isinstance(data, dict) or data.get("mode") not in ("running", "paused", "ended"):
                 raise ValueError("Invalid campaign response")
@@ -246,7 +257,7 @@ def _connect(url, vault, stop, report, auto_retry):
     """
     while not stop.is_set():
         try:
-            return authorize(url, vault, stop, report)
+            return authorize(url, vault, stop, report, connect=partial(Connection, stop=stop))
         except (URLError, TimeoutError, ConnectionError) as error:
             if not auto_retry or (
                 isinstance(error, HTTPError) and error.code not in TRANSIENT_HTTP
@@ -266,26 +277,47 @@ def _rate_delay(error: HTTPError) -> int:
 
 
 class _RequestWindow:
-    """Share the coordinator's 240 request/minute budget across all session threads."""
+    """One local budget for all requests to the coordinator across runs and threads."""
+
+    # Leave room for network jitter and requests already in flight at startup.
+    LIMIT = 232
+    SECONDS = 61
 
     def __init__(self):
-        """Keep timestamps only in memory. Other devices can still trigger HTTP 429."""
+        """Retain monotonic timestamps only, never credentials or device identifiers."""
         self.lock = Lock()
         self.requests = deque()
+        self.resume_at = 0.0
 
-    def acquire(self, stop):
-        """Reserve one request or wait interruptibly for the oldest slot to expire."""
+    def defer(self, seconds):
+        """Apply the longest outstanding Retry-After to all network workers."""
+        with self.lock:
+            self.resume_at = max(self.resume_at, time.monotonic() + seconds)
+
+    def acquire(self, stop=None):
+        """Reserve a slot at dispatch, checking again after concurrent wakeups."""
         while True:
+            if stop is not None and stop.is_set():
+                raise Stopped
             with self.lock:
                 now = time.monotonic()
-                while self.requests and self.requests[0] <= now - 60:
+                while self.requests and self.requests[0] <= now - self.SECONDS:
                     self.requests.popleft()
-                if len(self.requests) < 240:
+                deadline = self.resume_at
+                if len(self.requests) >= self.LIMIT:
+                    deadline = max(deadline, self.requests[0] + self.SECONDS)
+                if deadline <= now:
                     self.requests.append(now)
                     return
-                delay = self.requests[0] + 60 - now
-            if stop.wait(max(0.001, delay)):
+            if stop is None:
+                time.sleep(deadline - now)
+            elif stop.wait(deadline - now):
                 raise Stopped
+
+
+# Public availability, login and the authenticated queue share the server's IP limit.
+# Restarting generation must not reset it while the server is still counting.
+_coordinator_requests = _RequestWindow()
 
 
 class _QueueSession:
@@ -306,7 +338,6 @@ class _QueueSession:
         self.controls = controls
         self.release_requested = release_requested
         self.auto_retry = auto_retry
-        self.requests = _RequestWindow()
         self.backoff = 5
         self.next_check = 0
         self.active = False
@@ -320,7 +351,6 @@ class _QueueSession:
         A 429 precedes acceptance. Do not replay ambiguous uploads after timeouts.
         A second refusal goes through the normal session backoff.
         """
-        self.requests.acquire(self.stop)
         try:
             return operation(*args, **kwargs)
         except HTTPError as error:
@@ -331,7 +361,6 @@ class _QueueSession:
         self.report(f"Pyyntöraja täyttyi (HTTP 429). Jatketaan {delay} sekunnin kuluttua.")
         if self.stop.wait(delay):
             raise Stopped
-        self.requests.acquire(self.stop)
         return operation(*args, **kwargs)
 
     def submit(self, job, pcm):
