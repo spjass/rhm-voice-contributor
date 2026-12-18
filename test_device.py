@@ -428,7 +428,7 @@ class CoordinatorRetryTests(unittest.TestCase):
     def test_lease_conflict_pause_and_backoff_are_distinct(self):
         from urllib.error import HTTPError
 
-        from worker import _QueueSession
+        from worker import _QueueSession, _rate_delay
 
         session = _QueueSession(
             Mock(),
@@ -447,7 +447,7 @@ class CoordinatorRetryTests(unittest.TestCase):
         self.assertEqual(session._retry_delay(ConnectionError()), 5)
         self.assertEqual(session._retry_delay(ConnectionError()), 10)
         self.assertEqual(session._retry_delay(failure(409)), 2)
-        self.assertEqual(session._retry_delay(failure(429)), 60)
+        self.assertEqual(_rate_delay(failure(429)), 60)
         session.claim()
         self.assertEqual(session._retry_delay(failure(503)), 5)
         session.auto_retry = False
@@ -461,7 +461,7 @@ class CoordinatorRetryTests(unittest.TestCase):
         from threading import Event
         from urllib.error import HTTPError
 
-        from worker import SetupError, Stopped, _QueueSession
+        from worker import Stopped, _QueueSession
 
         stop = Event()
         device = Mock()
@@ -496,11 +496,62 @@ class CoordinatorRetryTests(unittest.TestCase):
             session._window()
         device.post.assert_called_once_with(action="claimWindow")
         session.auto_retry = False
-        with self.assertRaises(HTTPError):
+        with self.assertRaises(Stopped):
             session._window()
-        self.assertEqual(stop.wait.call_count, 2)
-        with self.assertRaisesRegex(SetupError, "429.*7 sekunnin"):
-            session._retry_delay(limited())
+        self.assertEqual(stop.wait.call_count, 3)
+
+    def test_repeated_rate_limits_preserve_audio_without_general_retries(self):
+        from threading import Event
+        from unittest.mock import call
+        from urllib.error import HTTPError
+
+        from worker import _QueueSession
+
+        device = Mock()
+        stop = Event()
+        stop.wait = Mock(return_value=False)
+        session = _QueueSession(
+            device,
+            None,
+            ready=Mock(),
+            stop=stop,
+            report=Mock(),
+            controls=None,
+            release_requested=None,
+            auto_retry=False,
+        )
+        device.submit.side_effect = [
+            HTTPError(URL, 429, "", {"Retry-After": "9"}, None),
+            HTTPError(URL, 429, "", {"Retry-After": "3"}, None),
+            None,
+            TimeoutError(),
+        ]
+        job = {"id": "test", "lease": "lease"}
+        session.submit(job, b"pcm")
+        self.assertEqual(stop.wait.call_args_list, [call(9), call(3)])
+        self.assertEqual(device.submit.call_args_list, [call(job, b"pcm")] * 3)
+        with self.assertRaises(TimeoutError):
+            session.submit(job, b"next")
+        self.assertEqual(device.submit.call_count, 4)
+
+    def test_saved_login_waits_for_retry_after_before_starting(self):
+        from threading import Event
+        from urllib.error import HTTPError
+
+        from worker import authorize
+
+        vault = Memory()
+        vault.save(URL, REFRESH)
+        stop = Event()
+        stop.wait = Mock(return_value=False)
+        connect = Mock()
+        connect.return_value.post.side_effect = [
+            HTTPError(URL, 429, "", {"Retry-After": "8"}, None),
+            SECOND,
+        ]
+        authorize(URL, vault, stop, Mock(), connect=connect)
+        stop.wait.assert_called_once_with(8)
+        self.assertEqual(vault.read(), (URL, ROTATED))
 
     def test_large_utf8_window_uses_version_only_and_rejects_oversized_responses(self):
         import io
@@ -512,8 +563,8 @@ class CoordinatorRetryTests(unittest.TestCase):
         connection = Connection(URL, ACCESS)
         import updates
 
-        self.assertEqual(updates.BASE, "1.1.8")
-        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.8"), connection.opener.addheaders)
+        self.assertEqual(updates.BASE, "1.1.9")
+        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.9"), connection.opener.addheaders)
         connection.opener = Mock()
         jobs = [
             dict(

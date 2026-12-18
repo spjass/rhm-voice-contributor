@@ -64,3 +64,46 @@ class PrivateRetakes(unittest.TestCase):
                 self.assertEqual(req.get_header("X-voice-private"), "retakes-v1")
                 self.assertEqual(req.get_header("X-voice-inference-steps"), steps)
                 self.assertEqual(set(json.loads(req.data)), {"id", "lease", "pcm", "action"})
+
+    def session(self, private_only):
+        from worker import _QueueSession
+
+        return _QueueSession(
+            Mock(), None, ready=Mock(), stop=Mock(), report=Mock(), controls=None,
+            release_requested=None, auto_retry=True, private_only=private_only,
+        )
+
+    def test_private_mode_claims_only_own_work_when_empty_or_ready(self):
+        session = self.session(True)
+        for job in (None, self.job):
+            jobs = [] if job is None else [job]
+            session.device.post.return_value = {"tasks": jobs}
+            self.assertEqual(session._window(), jobs)
+            session.device.post.assert_called_with(action="claimWindow", scope="private")
+            session.device.post.return_value = {"task": job}
+            self.assertEqual(session.claim(), job)
+            session.device.post.assert_called_with(action="claim", scope="private")
+        session.device.claim.assert_not_called()
+
+    def test_private_mode_rejects_shared_jobs_and_unsupported_servers(self):
+        from worker import HTTPError, SetupError
+
+        session = self.session(True)
+        for claim in (session.claim, session._window):
+            session.device.post.return_value = {"tasks": [self.shared], "task": self.shared}
+            with self.assertRaises(SetupError):
+                claim()
+            for error in (HTTPError("", 400, "", {}, None), PermissionError(403)):
+                session.device.post.side_effect = error
+                with self.assertRaises(SetupError):
+                    claim()
+            session.device.post.side_effect = None
+        self.assertEqual(session.device.post.call_count, 6)
+        session.device.claim.assert_not_called()
+
+    def test_normal_window_accepts_either_type_without_a_scope(self):
+        session = self.session(False)
+        for job in (self.shared, self.job):
+            session.device.post.return_value = {"tasks": [job]}
+            self.assertEqual(session._window(), [job])
+            session.device.post.assert_called_with(action="claimWindow")

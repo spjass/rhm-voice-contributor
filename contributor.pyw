@@ -55,6 +55,7 @@ class Contributor:
         self.idle_only = tk.BooleanVar(value=False)
         self.release_gpu = tk.BooleanVar(value=False)
         self.idle_only.trace_add("write", lambda *_: self.release_gpu.set(self.idle_only.get()))
+        self.private_only = tk.BooleanVar(value=False)
         self.auto_retry = tk.BooleanVar(value=False)
         self.ac_only = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Ei käynnissä")
@@ -134,23 +135,23 @@ class Contributor:
             text=(
                 "Käynnistämällä hyväksyt näytönohjaimen, sähkön ja verkon käytön Retro Hockey Managerin "
                 "kaupalliseen selostukseen. Sovellus hakee Kalervon ääninäytteen ja seuraavat tekstit "
-                "automaattisesti. Se lähettää luodut äänet RHM:n yhteiseen äänikirjastoon. "
+                "automaattisesti. Omat otot palautuvat studioon arvioitaviksi ja yhteisen jonon äänet äänikirjastoon. "
                 "Resurssitiedot pysyvät koneellasi. Laskenta jatkuu myös akulla, ellet rajaa sitä."
             ),
         ).grid(row=3, column=0, columnspan=3, pady=10, sticky="w")
-        for i, (text, var) in enumerate(
-            [
-                ("Vain kun kone on ollut käyttämättä 5 minuuttia", self.idle_only),
-                ("Vapauta GPU-muisti tauon aikana", self.release_gpu),
-                ("Vain verkkovirralla", self.ac_only),
-                ("Yritä automaattisesti uudelleen, jos generointi keskeytyy", self.auto_retry),
-            ],
-            5,
+        options = ttk.Frame(pane)
+        options.grid(row=5, column=0, columnspan=3, sticky="w")
+        for text, var in (
+            ("Vain omat generoinnit (ylläpitäjä) – ohita yhteinen jono", self.private_only),
+            ("Vain kun kone on ollut käyttämättä 5 minuuttia", self.idle_only),
+            ("Vapauta GPU-muisti tauon aikana", self.release_gpu),
+            ("Vain verkkovirralla", self.ac_only),
+            ("Yritä automaattisesti uudelleen, jos generointi keskeytyy", self.auto_retry),
         ):
             if var is self.idle_only and not HAS_IDLE:
                 continue
-            box = ttk.Checkbutton(pane, text=text, variable=var)
-            box.grid(row=i, column=0, columnspan=3, sticky="w", pady=1 if MAC else 4)
+            box = ttk.Checkbutton(options, text=text, variable=var)
+            box.pack(anchor="w", pady=1 if MAC else 4)
             self.inputs.append(box)
         self.settings = [
             widget for widget in pane.grid_slaves() if 2 <= widget.grid_info()["row"] <= 8
@@ -337,13 +338,14 @@ class Contributor:
                 self.ac_only.get(),
                 self.release_gpu.get(),
                 self.auto_retry.get(),
+                self.private_only.get(),
             ),
             daemon=True,
         )
         self.thread.start()
         self.refresh_tray()
 
-    def run(self, only_idle, only_ac, release_gpu, auto_retry):
+    def run(self, only_idle, only_ac, release_gpu, auto_retry, private_only):
         """Forward an immutable snapshot of the session options to the worker.
 
         Args:
@@ -351,6 +353,7 @@ class Contributor:
             only_ac: Require an external power source.
             release_gpu: Allow model unloading while paused.
             auto_retry: Resume recoverable interruptions without a new click.
+            private_only: Request only studio work assigned to the administrator.
 
         Worker callbacks use threading events and the UI queue. They must never
         read Tk variables from this thread.
@@ -381,6 +384,7 @@ class Contributor:
                 self.dashboard.controls,
                 release_requested=release_requested if release_gpu else None,
                 auto_retry=auto_retry,
+                private_only=private_only,
             )
         except UpdateRequired as exc:
             self.events.put(("update_required", str(exc)))

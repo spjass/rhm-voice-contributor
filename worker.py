@@ -26,7 +26,7 @@ from session import GenerationError, pipeline, work
 from synthesis import INFERENCE_STEPS
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.8"
+CLIENT_VERSION = "1.1.9"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -178,7 +178,7 @@ def authorize(url, vault, stop, report, browser=webbrowser.open, connect=Connect
             raise SetupError("Tallennettu kirjautuminen kuuluu toiselle palvelimelle.")
         device = Device(url, "", vault, connect)
         try:
-            device.renew()
+            _retry_limited(stop, report, device.renew)
             return device
         except PermissionError as exc:
             if exc.args != (401,):
@@ -189,7 +189,7 @@ def authorize(url, vault, stop, report, browser=webbrowser.open, connect=Connect
     def exchange(ticket):
         """Redeem the callback ticket before reporting browser success."""
         device.code = ticket
-        device.renew()
+        _retry_limited(stop, report, device.renew)
 
     if login(server, browser, stop, exchange):
         return device
@@ -251,7 +251,7 @@ def campaign(url: str) -> dict:
         raise
 
 
-TRANSIENT_HTTP = {429, 500, 502, 503, 504}
+TRANSIENT_HTTP = {500, 502, 503, 504}
 STATUS_INTERVAL = 15
 GENERATION_RETRY = 60
 MAX_BACKOFF = 60
@@ -282,6 +282,21 @@ def _rate_delay(error: HTTPError) -> int:
     if value.isascii() and value.isdigit() and len(value) <= 2:
         return max(1, min(int(value), MAX_BACKOFF))
     return MAX_BACKOFF
+
+
+def _retry_limited(stop, report, operation, *args, **kwargs):
+    """Retry explicit refusals with the original lease and audio until stopped."""
+    while True:
+        try:
+            return operation(*args, **kwargs)
+        except HTTPError as error:
+            if error.code != 429:
+                raise
+            delay = _rate_delay(error)
+            error.close()
+        report(f"Pyyntöraja täyttyi (HTTP 429). Jatketaan {delay} sekunnin kuluttua.")
+        if stop.wait(delay):
+            raise Stopped
 
 
 class _RequestWindow:
@@ -332,7 +347,8 @@ class _QueueSession:
     """Coordinate one authenticated run across pauses and recoverable failures."""
 
     def __init__(
-        self, device, reference, *, ready, stop, report, controls, release_requested, auto_retry
+        self, device, reference, *, ready, stop, report, controls, release_requested, auto_retry,
+        private_only=False,
     ):
         """Bind an authenticated device and temporary reference path to run's callbacks.
 
@@ -346,6 +362,7 @@ class _QueueSession:
         self.controls = controls
         self.release_requested = release_requested
         self.auto_retry = auto_retry
+        self.private_only = private_only
         self.backoff = 5
         self.next_check = 0
         self.active = False
@@ -354,22 +371,7 @@ class _QueueSession:
         self.renderer = None
 
     def _request(self, operation, *args, **kwargs):
-        """Retry one explicitly refused request without losing the batch or renderer.
-
-        A 429 precedes acceptance. Do not replay ambiguous uploads after timeouts.
-        A second refusal goes through the normal session backoff.
-        """
-        try:
-            return operation(*args, **kwargs)
-        except HTTPError as error:
-            if error.code != 429 or not self.auto_retry:
-                raise
-            delay = _rate_delay(error)
-            error.close()
-        self.report(f"Pyyntöraja täyttyi (HTTP 429). Jatketaan {delay} sekunnin kuluttua.")
-        if self.stop.wait(delay):
-            raise Stopped
-        return operation(*args, **kwargs)
+        return _retry_limited(self.stop, self.report, operation, *args, **kwargs)
 
     def submit(self, job, pcm):
         """Keep the original audio and lease while waiting for upload capacity."""
@@ -388,9 +390,36 @@ class _QueueSession:
             self.next_check = time.monotonic() + STATUS_INTERVAL
         return self.active and self.ready() and self.controls.allow()
 
+    def _private_jobs(self, action):
+        """Refuse ordinary leases even if an older server ignores the scope."""
+        try:
+            response = self._request(self.device.post, action=action, scope="private")
+        except HTTPError as error:
+            if error.code != 400:
+                raise
+            raise SetupError("Palvelin ei tue pelkkien omien generointien hakua.") from error
+        except PermissionError as error:
+            if error.args != (403,):
+                raise
+            raise SetupError("Omien generointien haku vaatii ylläpitäjän tilin.") from error
+        if action == "claim":
+            task = response["task"]
+            jobs = [] if task is None else [task]
+        else:
+            jobs = response["tasks"]
+        if not isinstance(jobs, list) or any(
+            not isinstance(job, dict) or "private" not in job for job in jobs
+        ):
+            raise SetupError("Palvelin palautti väärän jonon töitä. Generointi keskeytettiin.")
+        return jobs
+
     def claim(self):
         """Reset network backoff after a successful claim, even for an empty queue."""
-        task = self._request(self.device.claim)
+        if self.private_only:
+            jobs = self._private_jobs("claim")
+            task = jobs[0] if jobs else None
+        else:
+            task = self._request(self.device.claim)
         self.backoff = 5
         return task
 
@@ -465,7 +494,10 @@ class _QueueSession:
 
     def _window(self):
         """Fetch the server's fixed lease window without local resource data."""
-        jobs = self._request(self.device.post, action="claimWindow")["tasks"]
+        if self.private_only:
+            jobs = self._private_jobs("claimWindow")
+        else:
+            jobs = self._request(self.device.post, action="claimWindow")["tasks"]
         self.backoff = 5
         return jobs
 
@@ -490,10 +522,6 @@ class _QueueSession:
             self.next_check = 0
             return 2
         if not self.auto_retry:
-            if isinstance(error, HTTPError) and error.code == 429:
-                raise SetupError(
-                    f"Pyyntöraja täyttyi (HTTP 429). Kokeile uudelleen {_rate_delay(error)} sekunnin kuluttua."
-                ) from error
             raise error
         if isinstance(error, HTTPError):
             if error.code == 409:
@@ -501,12 +529,6 @@ class _QueueSession:
                 return 2
             if error.code not in TRANSIENT_HTTP:
                 raise error
-            if error.code == 429:
-                delay = _rate_delay(error)
-                self.report(
-                    f"Pyyntöraja täyttyi (HTTP 429). Uusi yritys {delay} sekunnin kuluttua."
-                )
-                return delay
         delay = self.backoff
         self.backoff = min(delay * 2, MAX_BACKOFF)
         self.report(f"Palvelu ei vastaa. Yritetään uudelleen {delay} sekunnin kuluttua.")
@@ -534,7 +556,10 @@ class _QueueSession:
             self.stop.wait(delay)
 
 
-def run(url, vault, ready, stop, report, controls=None, release_requested=None, auto_retry=False):
+def run(
+    url, vault, ready, stop, report, controls=None, release_requested=None, auto_retry=False,
+    private_only=False,
+):
     """Run one user-approved session on the worker thread.
 
     Args:
@@ -546,6 +571,7 @@ def run(url, vault, ready, stop, report, controls=None, release_requested=None, 
         controls: Optional local resource policy and storage directory.
         release_requested: Optional predicate for dropping GPU state on pause.
         auto_retry: Retry transient failures while this session remains open.
+        private_only: Never request work from the shared queue.
 
     The temporary reference belongs to this run. An ended campaign clears the
     saved login. Normal cancellation retains it for the next explicit start.
@@ -566,6 +592,7 @@ def run(url, vault, ready, stop, report, controls=None, release_requested=None, 
                 controls=controls,
                 release_requested=release_requested,
                 auto_retry=auto_retry,
+                private_only=private_only,
             )
             session.run()
     except Ended:
