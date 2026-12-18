@@ -26,7 +26,7 @@ from session import GenerationError, pipeline, work
 from synthesis import INFERENCE_STEPS
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.7"
+CLIENT_VERSION = "1.1.8"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -55,6 +55,7 @@ class Jobs:
             id=job["id"],
             lease=job["lease"],
             pcm=base64.b64encode(pcm).decode("ascii"),
+            **({"_steps": job["private"]["flowSteps"]} if "private" in job else {}),
         )
         if result != {"accepted": True}:
             raise ValueError("Unexpected submission response")
@@ -95,7 +96,7 @@ class Connection(Jobs):
                 _coordinator_requests.defer(_rate_delay(error))
             raise
 
-    def post(self, **body):
+    def post(self, *, _steps=INFERENCE_STEPS, **body):
         """Send keyword fields as JSON and return the decoded response.
 
         Raises:
@@ -105,9 +106,12 @@ class Connection(Jobs):
             HTTPError: Another HTTP failure requires handling by the caller.
         """
         req = Request(self.url, data=json.dumps(body).encode(), headers=self.headers)
+        if body.get("action") in ("claim", "claimWindow", "submit"):
+            req.add_header("X-Voice-Recipe", "kalervo-v2")
+            req.add_header("X-Voice-Private", "retakes-v1")
         if body.get("action") == "submit":
             # The legacy library key does not encode the current inference setting.
-            req.add_header("X-Voice-Inference-Steps", str(INFERENCE_STEPS))
+            req.add_header("X-Voice-Inference-Steps", str(_steps))
         transferred(len(req.data))
         try:
             with self.open(req, timeout=30) as response:

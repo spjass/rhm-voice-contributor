@@ -421,6 +421,40 @@ class ClientTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_job({**self.job, **override})
 
+    def test_directed_prompt_overrides_ordinal_and_goal_style(self):
+        direction = dict(emotion="whispered", intensity=2, tempo="slow")
+        job = dict(
+            self.job, form="sentence", steps=4, style="goal", text="Maali!", direction=direction
+        )
+        self.assertEqual(
+            prompt(job),
+            "(Selosta jääkiekkoa suomeksi. Sävy on kuiskaava, "
+            "voimakkuus 2/5 ja puhetahti hidas.)Maali!",
+        )
+        self.assertEqual(prompt(job), prompt(dict(job, take=3)))
+        self.assertEqual(
+            prompt(dict(job, lang="en", text="Goal!")),
+            "(Call ice hockey in English with whispered delivery, "
+            "intensity 2/5 and a slow pace.)Goal!",
+        )
+
+    def test_invalid_direction_rejected_before_render(self):
+        direction = dict(emotion="tense", intensity=4, tempo="fast")
+        for value in [
+            None,
+            {},
+            [],
+            dict(direction, intensity=True),
+            dict(direction, intensity=6),
+            dict(direction, intensity=0),
+            dict(direction, tempo="faster"),
+            dict(direction, emotion="(speak)"),
+            dict(direction, emotion=[]),
+            dict(direction, prompt="replace"),
+        ]:
+            with self.assertRaises(ValueError):
+                validate_job(dict(self.job, direction=value))
+
     def test_no_generation_without_consent(self):
         self.assertFalse(can_run(False, False, False, True))
         self.assertFalse(can_run(True, True, False, True))

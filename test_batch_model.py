@@ -64,6 +64,8 @@ class BatchModelTests(unittest.TestCase):
             for text in ("Kokko.", "Kaukalossa mennään!", "Torjuu!", "Ja veto lähtee!")
         ]
 
+        jobs[1]["direction"] = dict(emotion="tense", intensity=4, tempo="slow")
+
         def noise(*args, **kwargs):
             return torch.ones(*args, **kwargs) * 0.1
 

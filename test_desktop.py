@@ -135,11 +135,13 @@ class RendererTests(unittest.TestCase):
             take=1,
         )
         self.assertEqual(render(job), "wave")
-        render(dict(job, text="Aallolle."))
+        delivery = dict(emotion="tense", intensity=4, tempo="fast")
+        render(dict(job, text="Aallolle.", direction=delivery))
         tts.build_prompt_cache.assert_called_once_with(reference_wav_path="first.wav")
         cached_generator(tts, "second.wav")(dict(job, form="sentence", style="flow", steps=4))
         calls = [c.kwargs for c in tts.generate_with_prompt_cache.call_args_list]
         self.assertEqual(calls[0]["target_text"], prompt(job))
+        self.assertIn("jännittynyt, voimakkuus 4/5 ja puhetahti nopea.", calls[1]["target_text"])
         self.assertIs(calls[0]["prompt_cache"], calls[1]["prompt_cache"])
         self.assertIsNot(calls[1]["prompt_cache"], calls[2]["prompt_cache"])
         self.assertEqual([c["inference_timesteps"] for c in calls], [12, 12, 12])
@@ -187,6 +189,8 @@ def load(reference,report,controls):
         if isinstance(job,list):
             return [render(item) for item in job]
         assert job["lease"]=="0"*64 and len(job["id"])==64 and job["id"]!="a"*64
+        if job["text"]=="private":
+            assert job["private"]=={"seed":123,"flowSteps":7}
         if job["text"]=="pending":
             return None
         if job["text"]=="crash":
@@ -195,6 +199,11 @@ def load(reference,report,controls):
         return [controls.values["cpu"] / 100, -0.5]*pairs
     return render
 """)
+
+    def test_private_recipe_survives_isolated_transport_without_lease_keys(self):
+        self.worker.start(self.root / "sample")
+        job = dict(id="a"*64, lease="b"*64, text="private", private={"seed":123, "flowSteps":7})
+        self.assertEqual(len(self.worker.render(job)), 4800)
 
     def test_multiple_clips_in_isolated_process(self):
         self.worker.start(self.root / "sample")

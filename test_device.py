@@ -99,6 +99,14 @@ class DeviceTests(unittest.TestCase):
                 request.get_header("X-voice-inference-steps"),
                 "12" if action == "submit" else None,
             )
+            self.assertEqual(
+                request.get_header("X-voice-recipe"),
+                "kalervo-v2" if action in ("claim", "claimWindow", "submit") else None,
+            )
+            self.assertEqual(
+                request.get_header("X-voice-private"),
+                "retakes-v1" if action in ("claim", "claimWindow", "submit") else None,
+            )
             dispatched.append(now)
             self.assertLessEqual(sum(t > now - 60 for t in dispatched), 240)
             response = io.BytesIO(
@@ -502,7 +510,10 @@ class CoordinatorRetryTests(unittest.TestCase):
         from worker import Connection
 
         connection = Connection(URL, ACCESS)
-        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.7"), connection.opener.addheaders)
+        import updates
+
+        self.assertEqual(updates.BASE, "1.1.8")
+        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.8"), connection.opener.addheaders)
         connection.opener = Mock()
         jobs = [
             dict(

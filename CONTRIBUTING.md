@@ -9,11 +9,19 @@ Tässä repossa on työpöytäsovellus. Palvelin vastaa työjonosta, käyttöoik
 3. [worker.run](worker.py) luo väliaikaisen kansion. Samassa tiedostossa oleva `_QueueSession` tarkistaa talkoiden tilan, paikalliset rajat ja ääninäytteen. Se päättää myös, milloin virheen jälkeen voi yrittää uudelleen.
 4. [session.pipeline](session.py) käsittelee tehtäviä erissä. Vanhoilla palvelimilla session.work varaa kerrallaan yhden tehtävän. [validate_job](client.py) tarkistaa palvelimelta saadut kentät ennen mallin latausta. Tarkista erityisesti, että tehtävä ei voi määrätä tiedostopolkuja, ajettavaa koodia tai lähetyskohdetta.
 5. [synthesis.load](synthesis.py) palauttaa funktion, joka tuottaa yhden oton tai erän syötteen mukaisessa järjestyksessä. Saman ajon otot käyttävät mallia ja näytteestä laskettuja piirteitä uudelleen. [Controls.wrap](resources_local.py) mittaa laskenta-ajan ja laskee seuraavan sallitun aloitushetken.
-6. [encode_pcm](client.py) muuntaa näytteet 24 kHz:n monoääneksi. [Jobs.submit](worker.py) lähettää tehtävän tunnisteen, varauksen ja äänidatan. Lähetyspyyntöön lisätään otsikko `X-Voice-Inference-Steps` samasta vakiosta, jota malli käyttää. Palvelimen kuittaus kertoo vastaanotosta. Pelipaketin julkaisu tapahtuu erikseen.
+6. [encode_pcm](client.py) muuntaa näytteet 24 kHz:n monoääneksi. [Jobs.submit](worker.py) lähettää tehtävän tunnisteen, varauksen ja äänidatan. Lähetyspyyntöön lisätään otsikko `X-Voice-Inference-Steps` mallille annettavasta askelmäärästä. Palvelimen kuittaus kertoo vastaanotosta. Pelipaketin julkaisu tapahtuu erikseen.
+
+## Äänenpainot
+
+Asiakas ilmoittaa Kalervo v2 -tuen otsikolla `X-Voice-Recipe: kalervo-v2` varauksen ja lähetyksen yhteydessä. Valinnainen `direction` sisältää sävyn, voimakkuuden 1–5 ja puhetahdin. Asiakas muodostaa ohjeen itse näistä arvoista. Ohje korvaa vanhat tyylin ja ottonumeron vihjeet sekä yksittäis- että eräajossa. Ilman äänenpainoa tehtävä käyttää aiempaa ohjetta.
 
 ## Mallin askelmäärä
 
-Yksittäisajot ja eräajot käyttävät samaa `synthesis.INFERENCE_STEPS`-asetusta (12). Jonon `steps`-kenttä kuuluu aiempaan kirjastotunnisteeseen. Se säilyy lauseille arvossa 4 ja nimille arvossa 8. Kentän avulla ajovauhtia verrataan erikseen lauseille ja nimille. Älä muuta varatun tehtävän tunnistetta tai päättele vanhojen tallenteiden todellista askelmäärää pelkästä kentästä.
+Talkoojonon yksittäisajot ja eräajot käyttävät samaa `synthesis.INFERENCE_STEPS`-asetusta (12). Jonon `steps`-kenttä kuuluu aiempaan kirjastotunnisteeseen. Se säilyy lauseille arvossa 4 ja nimille arvossa 8. Kentän avulla ajovauhtia verrataan erikseen lauseille ja nimille. Älä muuta varatun tehtävän tunnistetta tai päättele vanhojen tallenteiden todellista askelmäärää pelkästä kentästä.
+
+## Ylläpitäjän uusintaotot
+
+Asiakas lähettää otsikon `X-Voice-Private: retakes-v1` pyynnöillä `claim`, `claimWindow` ja `submit`. Palvelin tarkistaa käyttöoikeuden ja varauksen. Yksityinen tehtävä saapuu yksin ja sisältää lisäkentän `private`. Sen `seed` on kokonaisluku 1–2147483647 ja `flowSteps` on kokonaisluku 1–99. Asiakas rajaa satunnaissiemenen yhteen ottoon ja käyttää pyydettyä askelmäärää sekä mallissa että lähetyksen otsikossa. Lähetyksen JSON-kentät pysyvät samoina. Tyhjän jonon tarkistusväli on minuutti.
 
 ## Rinnakkaisajo
 

@@ -183,6 +183,8 @@ def _checked_window(claim):
         raise ValueError("Invalid task window")
     for job in jobs:
         validate_job(job)
+    if len(jobs) > 1 and any("private" in job for job in jobs):
+        raise ValueError("A private take requires its own window")
     if len({job["id"] for job in jobs}) != len(jobs):
         raise ValueError("Duplicate task")
     return jobs

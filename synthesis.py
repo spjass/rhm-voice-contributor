@@ -304,15 +304,26 @@ def cached_generator(tts, reference):
     live = None
 
     def generate(job):
-        """Render a validated job at the same quality setting as the batch path."""
+        """Isolate a private seed from subsequent shared takes."""
         nonlocal live
         live = None
+        text = re.sub(r"\s+", " ", prompt(job))
+        if "private" not in job:
+            return synthesize(text, INFERENCE_STEPS)
+        import torch
+
+        private = job["private"]
+        with torch.random.fork_rng(device_type=torch.device(tts.device).type, devices=[0]):
+            torch.manual_seed(private["seed"])
+            return synthesize(text, private["flowSteps"])
+
+    def synthesize(text, steps):
         audio, _, _ = tts.generate_with_prompt_cache(
-            target_text=re.sub(r"\s+", " ", prompt(job)),
+            target_text=text,
             prompt_cache=cache,
             min_len=2,
             max_len=512,
-            inference_timesteps=INFERENCE_STEPS,
+            inference_timesteps=steps,
             cfg_value=2.0,
             retry_badcase=False,
         )
@@ -321,6 +332,10 @@ def cached_generator(tts, reference):
     def batch(jobs):
         """Discard unfinished state after an exception or a fully drained window."""
         nonlocal live
+        if any("private" in job for job in jobs):
+            if len(jobs) != 1:
+                raise ValueError("A private take requires its own batch")
+            return [generate(jobs[0]).cpu()]
         active = live if live is not None else _LiveBatch(tts, cache)
         live = None
         results = active.render(jobs)

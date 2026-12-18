@@ -3,6 +3,7 @@
 import math
 import re
 import sys
+import unicodedata
 from array import array
 from collections.abc import Sequence
 from urllib.parse import urlsplit
@@ -11,6 +12,22 @@ from urllib.parse import urlsplit
 BATCH_SIZES = (1, 2, 4, 8, 16, 24, 32, 64, 128, 192, 256)
 MAX_WINDOW = 256
 AUTO_MAX = 32
+
+EMOTIONS = {
+    "neutral": ("neutraali", "neutral"),
+    "excited": ("innostunut", "excited"),
+    "elated": ("riemuitseva", "elated"),
+    "surprised": ("yllättynyt", "surprised"),
+    "disappointed": ("pettynyt", "disappointed"),
+    "irritated": ("ärtynyt", "irritated"),
+    "concerned": ("huolestunut", "concerned"),
+    "tense": ("jännittynyt", "tense"),
+    "amused": ("huvittunut", "amused"),
+    "dramatic": ("dramaattinen", "dramatic"),
+    "analytical": ("analyyttinen", "analytical"),
+    "whispered": ("kuiskaava", "whispered"),
+}
+TEMPOS = {"slow": ("hidas", "slow"), "normal": ("normaali", "normal"), "fast": ("nopea", "fast")}
 
 
 def endpoint(value: str) -> str:
@@ -37,7 +54,7 @@ def validate_job(job: object) -> None:
     The job is untrusted JSON. Validate it before loading a model or constructing
     a prompt. Return None on success and raise ValueError on a protocol mismatch.
     """
-    if not isinstance(job, dict) or set(job) != {
+    if not isinstance(job, dict) or set(job) - {"direction", "private"} != {
         "id",
         "lease",
         "text",
@@ -48,6 +65,30 @@ def validate_job(job: object) -> None:
         "style",
     }:
         raise ValueError("Virheellinen tehtävä.")
+    if "private" in job:
+        private = job["private"]
+        if (
+            not isinstance(private, dict)
+            or set(private) != {"seed", "flowSteps"}
+            or type(private["seed"]) is not int
+            or not 1 <= private["seed"] <= 2147483647
+            or type(private["flowSteps"]) is not int
+            or not 1 <= private["flowSteps"] <= 99
+        ):
+            raise ValueError("Virheellinen uusintaotto.")
+    if "direction" in job:
+        delivery = job["direction"]
+        if (
+            not isinstance(delivery, dict)
+            or set(delivery) != {"emotion", "intensity", "tempo"}
+            or not isinstance(delivery["emotion"], str)
+            or delivery["emotion"] not in EMOTIONS
+            or type(delivery["intensity"]) is not int
+            or not 1 <= delivery["intensity"] <= 5
+            or not isinstance(delivery["tempo"], str)
+            or delivery["tempo"] not in TEMPOS
+        ):
+            raise ValueError("Virheellinen äänenpaino.")
     sentence = job["form"] == "sentence"
     text = job["text"]
     if (
@@ -75,11 +116,27 @@ def validate_job(job: object) -> None:
 def prompt(job: dict) -> str:
     """Build the spoken text and delivery instructions for a validated job.
 
-    The one-based take number selects a language-specific direction. The caller
-    must keep this mapping aligned with the numbered recordings on the server.
+    Kalervo v2 specifies delivery explicitly. Legacy jobs use the numbered hints.
     """
     validate_job(job)
     fi = job["lang"] == "fi"
+    if "direction" in job:
+        delivery = job["direction"]
+        emotion = EMOTIONS[delivery["emotion"]]
+        tempo = TEMPOS[delivery["tempo"]]
+        intensity = delivery["intensity"]
+        text = unicodedata.normalize("NFC", job["text"]).strip()
+        if job["form"] != "sentence" and not text.endswith((".", "!", "?")):
+            text += "."
+        if fi:
+            return (
+                f"(Selosta jääkiekkoa suomeksi. Sävy on {emotion[0]}, "
+                f"voimakkuus {intensity}/5 ja puhetahti {tempo[0]}.){text}"
+            )
+        return (
+            f"(Call ice hockey in English with {emotion[1]} delivery, "
+            f"intensity {intensity}/5 and a {tempo[1]} pace.){text}"
+        )
     direction = (
         ("Selkeästi.", "Rauhallisesti.", "Nopeasti.", "Painokkaasti.", "Energisesti.")
         if fi
