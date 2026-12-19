@@ -114,7 +114,7 @@ def logout(url, vault, connect):
 class Device(Jobs):
     """Manage short-lived access and rotating refresh credentials for one API origin."""
 
-    def __init__(self, url, code, vault, connect, clock=time.time):
+    def __init__(self, url, code, vault, connect, clock=time.time, *, expected_device=None):
         """Prepare a device without sending a request.
 
         Args:
@@ -123,12 +123,14 @@ class Device(Jobs):
             vault: Native store for the rotating refresh credential.
             connect: Factory taking an API URL and bearer secret.
             clock: Seconds clock used to schedule renewal before expiration.
+            expected_device: Restrict automatic use to the locally approved device.
         """
         origin(url)
         self.url = url
         self.vault = vault
         self.connect = connect
         self.clock = clock
+        self.expected_device = expected_device
         self.request_lock = Lock()
         self.deadline = 0
         self.code = code
@@ -165,6 +167,9 @@ class Device(Jobs):
         ):
             raise ValueError("Invalid credentials")
         self.vault.save(self.url, refresh)
+        if self.expected_device is not None and data.get("device") != self.expected_device:
+            self.access = None
+            raise PermissionError(403)
         self.code = None
         self.access = self.connect(self.url, access)
         self.deadline = started + ttl - RENEW_EARLY_SECONDS

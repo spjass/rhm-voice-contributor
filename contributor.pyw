@@ -1,5 +1,6 @@
 """Foreground volunteer application. Closing the window ends participation."""
 
+import json
 import os
 import sqlite3
 import sys
@@ -25,7 +26,7 @@ class Contributor:
     """Own the Tk window, user consent and transitions between worker sessions."""
 
     def __init__(self, root):
-        """Attach the UI to root and start polling. Generation requires a separate start."""
+        """Restore the local session and check the account before enabling generation."""
         self.root = root
         self.restart = False
         root.title("Retro Hockey Manager   /   Äänitalkoot")
@@ -79,7 +80,10 @@ class Contributor:
         from update_panel import UpdatePanel
 
         self.updates = UpdatePanel(self, globals().get("installed_version"))
-        self.restore()
+        self.permission = directory / "remote-generation.json"
+        self.checking = False
+        self.standby = False
+        self.restore(resume=True)
         self.check_campaign()
         root.after(200, self.poll)
 
@@ -135,11 +139,11 @@ class Contributor:
             text=(
                 "Käynnistämällä hyväksyt näytönohjaimen, sähkön ja verkon käytön Retro Hockey Managerin "
                 "kaupalliseen selostukseen. Sovellus hakee Kalervon ääninäytteen ja seuraavat tekstit "
-                "automaattisesti. Omat otot palautuvat studioon arvioitaviksi ja yhteisen jonon äänet äänikirjastoon. "
+                "automaattisesti. Yhteisen jonon äänet tallennetaan äänikirjastoon. "
                 "Resurssitiedot pysyvät koneellasi. Laskenta jatkuu myös akulla, ellet rajaa sitä."
             ),
         ).grid(row=3, column=0, columnspan=3, pady=10, sticky="w")
-        choices = ttk.Frame(pane)
+        self.choices = choices = ttk.Frame(pane)
         choices.grid(row=5, column=0, columnspan=3, sticky="w")
         ttk.Label(choices, text="Valitse jono").pack(side="left", padx=(0, 10))
         self.modes = {}
@@ -153,6 +157,18 @@ class Contributor:
             button.pack(side="left", padx=(0, 6))
             self.modes[mode] = button
             self.inputs.append(button)
+        self.remote = tk.BooleanVar(value=False)
+        self.remote_box = ttk.Checkbutton(
+            pane, text="Salli omat etägeneroinnit", variable=self.remote, command=self._toggle_remote
+        )
+        self.remote_box.grid(row=7, column=0, columnspan=3, sticky="w")
+        self.remote_help = ttk.Label(
+            pane, wraplength=515,
+            text="Avoin sovellus tarkistaa omat studiotyöt 5 sekunnin välein ja käynnistää ne "
+            "automaattisesti. Lupa ja käyttörajat säilyvät tällä laitteella. Lopeta peruu luvan.",
+        )
+        self.remote_help.grid(row=8, column=0, columnspan=3, sticky="w")
+        self.admin_controls = (choices, self.remote_box, self.remote_help)
         options = ttk.Frame(pane)
         options.grid(row=6, column=0, columnspan=3, sticky="w")
         for text, var in (
@@ -172,7 +188,9 @@ class Contributor:
 
     def _update_start(self):
         """Require a fresh choice on each run, even after an automatic update."""
-        allowed = self.can_start and not self.signing_out and self.mode.get() in self.modes
+        allowed = not (self.checking or self.running or self.signing_out) and (
+            not self.can_start or self.mode.get() in self.modes
+        )
         self.start_button.configure(state="normal" if allowed else "disabled")
 
     def _build_actions(self, pane):
@@ -251,32 +269,150 @@ class Contributor:
         self.status.set("Äänitalkoot ovat päättyneet.")
         self.show()
 
-    def restore(self):
-        """Update login controls from the vault without starting a session."""
+    def restore(self, resume=False):
+        """Check the saved device before exposing any administrator controls."""
         self.signout.grid_remove()
         self.can_start = False
         self.mode.set("")
+        self.remote.set(False)
+        self.admin_device = None
         self.saved_url = None
+        self.standby = False
+        for widget in self.admin_controls:
+            widget.grid_remove()
         try:
             saved = self.vault.read()
-            if saved:
-                self.saved_url = saved[0]
-                self.signout.grid()
-                self.signout.configure(state="normal")
-            if self.status.get() == "Ei käynnissä":
-                self.status.set(
-                    "Valmis aloittamaan" if saved else "Kirjaudu ensimmäisellä kerralla selaimessa."
-                )
         except Exception:
             self.status.set("Avaa käyttöjärjestelmän avainnippu ja käynnistä sovellus uudelleen.")
+            self.start_button.configure(state="disabled")
+            return
+        if saved:
+            self.saved_url = saved[0]
+            self.signout.grid()
+            self._check_role(resume)
         else:
-            self.can_start = True
+            self.start_button.configure(text="Kirjaudu selaimessa")
+            self._update_start()
+
+    def _check_role(self, resume):
+        self.checking = True
+        self.signout.configure(state="disabled")
+        if self.start_button.cget("text") == "Yritä uudelleen":
+            self.status.set("Ei käynnissä")
+        self.start_button.configure(text="Tarkistetaan kirjautumista…")
         self._update_start()
+
+        def check():
+            from worker import capabilities
+
+            try:
+                result = capabilities(endpoint(SERVER), self.vault)
+            except Exception:
+                result = None
+            self.events.put(("capabilities", (result, resume)))
+
+        self.thread = Thread(target=check, daemon=True)
+        self.thread.start()
+
+    def _apply_role(self, result, resume):
+        self.checking = False
+        if self.ended or self.closing:
+            return
+        self.signout.configure(state="normal")
+        if result is None:
+            self.status.set("Kirjautumista ei voitu tarkistaa. Yritä uudelleen tai kirjaudu ulos.")
+            self.start_button.configure(text="Yritä uudelleen")
+            self._update_start()
+            return
+        self.can_start = True
+        if self.status.get() == "Ei käynnissä":
+            self.status.set("Valmis aloittamaan")
+        self.start_button.configure(text="Hyväksy ja käynnistä")
+        if result["admin"]:
+            self.admin_device = result["device"]
+            for widget in self.admin_controls:
+                widget.grid()
+            self._restore_permission(resume)
+        else:
+            self.mode.set("shared")
+        self._update_start()
+
+    def _limits(self):
+        return (self.idle_only, self.ac_only, self.release_gpu, self.auto_retry)
+
+    def _restore_permission(self, resume):
+        try:
+            data = json.loads(self.permission.read_text(encoding="ascii"))
+            if not isinstance(data, dict) or data.get("device") != self.admin_device:
+                return
+            limits = data.get("limits")
+            if not isinstance(limits, list) or len(limits) != len(self._limits()) or not all(
+                type(value) is bool for value in limits
+            ):
+                raise ValueError
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError):
+            self.status.set("Etälupaa ei voitu tarkistaa. Etägenerointi ei käynnistynyt.")
+            return
+        self.remote.set(True)
+        if resume:
+            for var, value in zip(self._limits(), limits, strict=True):
+                var.set(value)
+            self._start_standby()
+
+    def _start_standby(self):
+        self.mode.set("private")
+        self.standby = True
+        self.start()
+
+    def _toggle_remote(self):
+        from updates import write_marker
+
+        if not self.admin_device:
+            self.remote.set(False)
+            return
+        try:
+            if self.remote.get():
+                data = {"device": self.admin_device, "limits": [v.get() for v in self._limits()]}
+                write_marker(self.permission, json.dumps(data))
+                self._start_standby()
+            else:
+                self.permission.unlink(missing_ok=True)
+        except OSError:
+            self.remote.set(not self.remote.get())
+            self.status.set("Etälupaa ei voitu muuttaa. Tarkista kansion kirjoitusoikeus.")
+
+    def _pair(self):
+        self.running = True
+        self.mode_label.configure(text="Kirjautuminen")
+        self.stop.clear()
+        self.start_button.configure(state="disabled")
+        self.stop_button.configure(state="normal")
+
+        def pair():
+            from worker import authorize
+
+            try:
+                authorize(endpoint(SERVER), self.vault, self.stop, self.events.put)
+                self.events.put("Kirjautuminen onnistui.")
+            except Exception:
+                self.events.put("Kirjautuminen keskeytyi.")
+            finally:
+                self.events.put(None)
+
+        self.thread = Thread(target=pair, daemon=True)
+        self.thread.start()
 
     def sign_out(self):
         """Disable competing actions while the background thread revokes the login."""
         from worker import Connection
 
+        if self.remote.get():
+            self.remote.set(False)
+            self._toggle_remote()
+            if self.remote.get():
+                return
         url = self.saved_url
 
         def revoke():
@@ -330,9 +466,17 @@ class Contributor:
 
     def start(self):
         """Capture the user's choices and launch a single background worker."""
-        if self.ended or self.running or self.signing_out:
+        if self.ended or self.running or self.signing_out or self.checking:
+            return
+        if not self.can_start:
+            if self.saved_url:
+                self.restore()
+            else:
+                self._pair()
             return
         mode = self.mode.get()
+        if mode == "private" and not self.admin_device:
+            return
         if not self.can_start or mode not in self.modes:
             return
         self.count = 0
@@ -352,13 +496,16 @@ class Contributor:
             item.configure(state="disabled")
         for widget in self.settings:
             widget.grid_remove()
-        self.mode_label.configure(text=self.modes[mode].cget("text"))
+        title = self.modes[mode].cget("text") if self.admin_device else "Yhteinen jono"
+        self.mode_label.configure(text="Omat etägeneroinnit" if self.standby else title)
         self.mode_label.grid(row=5, column=0, columnspan=3, sticky="w")
         if mode == "private":
             self.dashboard.shared_progress(False)
         self.start_button.pack_forget()
         self.pause_button.configure(state="normal", text="Tauko")
-        self.stop_button.configure(state="normal")
+        self.stop_button.configure(
+            state="normal", text="Lopeta ja peru etälupa" if self.standby else "Lopeta"
+        )
         self.status.set("Valmistellaan…")
         self.thread = Thread(
             target=self.run,
@@ -368,13 +515,14 @@ class Contributor:
                 self.release_gpu.get(),
                 self.auto_retry.get(),
                 mode == "private",
+                self.admin_device if self.standby else None,
             ),
             daemon=True,
         )
         self.thread.start()
         self.refresh_tray()
 
-    def run(self, only_idle, only_ac, release_gpu, auto_retry, private_only):
+    def run(self, only_idle, only_ac, release_gpu, auto_retry, private_only, standby_device):
         """Forward an immutable snapshot of the session options to the worker.
 
         Args:
@@ -383,6 +531,7 @@ class Contributor:
             release_gpu: Allow model unloading while paused.
             auto_retry: Resume recoverable interruptions without a new click.
             private_only: Request only studio work assigned to the administrator.
+            standby_device: Device whose owner allowed remote work on this installation.
 
         Worker callbacks use threading events and the UI queue. They must never
         read Tk variables from this thread.
@@ -414,6 +563,7 @@ class Contributor:
                 release_requested=release_requested if release_gpu else None,
                 auto_retry=auto_retry,
                 private_only=private_only,
+                standby_device=standby_device,
             )
         except UpdateRequired as exc:
             self.events.put(("update_required", str(exc)))
@@ -432,6 +582,9 @@ class Contributor:
         """Signal cancellation and leave cleanup to the worker."""
         self.stop.set()
         self.status.set("Lopetetaan…")
+        if self.standby:
+            self.remote.set(False)
+            self._toggle_remote()
         self.pause_button.configure(state="disabled")
         self.refresh_tray()
 
@@ -498,7 +651,9 @@ class Contributor:
 
     def _handle_update(self, kind, data):
         """Route a tagged update by kind and keep its data on the Tk thread."""
-        if kind == "update":
+        if kind == "capabilities":
+            self._apply_role(*data)
+        elif kind == "update":
             self.updates.receive(*data)
         elif kind == "update_required":
             self.status.set(data)
@@ -540,7 +695,7 @@ class Contributor:
         for item in self.inputs + [self.start_button]:
             item.configure(state="normal")
         self.pause_button.configure(state="disabled")
-        self.stop_button.configure(state="disabled")
+        self.stop_button.configure(state="disabled", text="Lopeta")
         self.restore()
         if self.stop.is_set():
             self.status.set("Lopetettu")

@@ -30,7 +30,7 @@ Sovellus tarkistaa käynnistyessään GitHubista, onko uudempi versio saatavilla
 
 **Asenna päivitykset automaattisesti** on oletuksena päällä. Sovellus odottaa 30 sekuntia ennen latausta. Jos ajo on käynnissä tai tauolla, päivitys odottaa, että valitset **Lopeta**. Voit poistaa automaattiasennuksen käytöstä ja valita **Päivitä nyt** itsellesi sopivalla hetkellä. Tällöinkin päivitys odottaa ajon ja uloskirjautumisen päättymistä.
 
-Sovellus tarkistaa julkaisun Ed25519-allekirjoituksen, lataa vain muuttuneet ohjelmatiedostot ja tarkistaa niiden SHA-256-tiivisteet. Ohjelma avautuu päivityksen jälkeen uudelleen. Äänitys alkaa vasta painamalla **Hyväksy ja käynnistä**. Kirjautuminen, tallennetut resurssirajat, historia ja puhemalli säilyvät.
+Sovellus tarkistaa julkaisun Ed25519-allekirjoituksen, lataa vain muuttuneet ohjelmatiedostot ja tarkistaa niiden SHA-256-tiivisteet. Ohjelma avautuu päivityksen jälkeen uudelleen. Tämä asetus koskee käynnistetyn työn uudelleenyrityksiä. Kirjautuminen, tallennetut resurssirajat, historia ja puhemalli säilyvät.
 
 Jos palvelin vaatii uudemman version, vanhalla versiolla ei voi hakea uusia tehtäviä. Automaattiasennuksen voi edelleen poistaa käytöstä. Valitse silloin **Päivitykset → Tarkista päivitykset → Päivitä nyt**. Versiot 1.1.0 ja sitä vanhemmat saattavat näyttää yleisen yhteysvirheen. Jos päivitys ei onnistu, asenna uusin paketti. Jos uusi versio ei saa ikkunaa käyntiin 45 sekunnissa, käynnistin palauttaa aiemman version. Sama epäonnistunut versio vaatii käsin tehdyn uuden yrityksen. Versiot ja päivitysvalinta ovat asennuskansion hakemistossa `.aanitalkoot-updates`, jonka sovelluksen poisto siivoaa.
 
@@ -42,21 +42,21 @@ Valitse työpöytäsovelluksesta **Hallitse laitteita** tai pelistä **Asetukset
 
 ## Käynnistä yhdellä painalluksella
 
-Avaa Äänitalkoot. Valitse **Yhteinen jono ja omat otot** osallistuaksesi talkoisiin. Paina sitten **Hyväksy ja käynnistä**. Pelkkä sovelluksen avaaminen ei aloita äänitystä. Kirjautuminen tapahtuu osoitteessa [retrohockeymanager.net](https://retrohockeymanager.net/voice-contributor).
+Avaa Äänitalkoot. Valitse ensimmäisellä kerralla **Kirjaudu selaimessa**. Paina kirjautumisen jälkeen **Hyväksy ja käynnistä**, kun haluat osallistua talkoisiin. Ylläpitäjä valitsee lisäksi jonon. Kirjautuminen tapahtuu osoitteessa [retrohockeymanager.net](https://retrohockeymanager.net/voice-contributor).
 
 **Aiemman testiversion käyttäjä** — Kirjaudu vanhasta versiosta ulos ennen päivitystä, jos se on vielä käytössä. Tuotantoversio pyytää uuden kirjautumisen. Vanhaa avainta ei lähetetä tuotantoon. Uusi kirjautuminen korvaa sen paikallisesti.
 
-**Yritä automaattisesti uudelleen, jos generointi keskeytyy** on pois päältä aina sovelluksen avautuessa. Äänitys alkaa vasta painamalla **Hyväksy ja käynnistä**. Kun valitset uudelleenyrityksen, tilapäisen synteesivirheen jälkeen sovellus odottaa minuutin, tarkistaa ajoehdot ja hakee tehtävän uudelleen. Yhteyskatkoissa odotus on 5–60 sekuntia. Jos palvelin ilmoittaa pyyntörajan täyttymisestä (HTTP 429), sovellus odottaa palvelimen ilmoittaman ajan ja yrittää samaa pyyntöä uudelleen myös ilman tätä valintaa. Valmis ääni säilyy lähetyksen ajan. Ilman odotusaikaa sovellus odottaa minuutin. **Lopeta** keskeyttää odotuksen. Tyhjän jonon odotus jatkuu kummallakin asetuksella. Tauko, Lopeta, käyttöoikeuden menetys ja talkoiden päättäminen estävät automaattisen jatkamisen. Suljettu tai kaatunut sovellus täytyy avata itse.
+**Yritä automaattisesti uudelleen, jos generointi keskeytyy** on pois päältä aina sovelluksen avautuessa. Tämä asetus koskee käynnistetyn työn uudelleenyrityksiä. Kun valitset uudelleenyrityksen, tilapäisen synteesivirheen jälkeen sovellus odottaa minuutin, tarkistaa ajoehdot ja hakee tehtävän uudelleen. Yhteyskatkoissa odotus on 5–60 sekuntia. Jos palvelin ilmoittaa pyyntörajan täyttymisestä (HTTP 429), sovellus odottaa palvelimen ilmoittaman ajan ja yrittää samaa pyyntöä uudelleen myös ilman tätä valintaa. Valmis ääni säilyy lähetyksen ajan. Ilman odotusaikaa sovellus odottaa minuutin. **Lopeta** keskeyttää odotuksen. Tyhjän jonon odotus jatkuu kummallakin asetuksella. Tauko, Lopeta, käyttöoikeuden menetys ja talkoiden päättäminen estävät automaattisen jatkamisen. Suljettu tai kaatunut sovellus täytyy avata itse.
 
-Ensimmäisellä kerralla kirjaudu selaimessa RHM-käyttäjätunnuksella ja salasanalla. Jos olet jo kirjautunut, vahvista tili. Kutsukoodia ei tarvita. Selaimen on oltava samalla koneella ja sallittava paluu paikalliseen osoitteeseen 127.0.0.1. Jos käytät vain kertakirjautumista, kirjaudu ensin peliin oletusselaimessa. Sovellus jatkaa automaattisesti.
+Ensimmäisellä kerralla kirjaudu selaimessa RHM-käyttäjätunnuksella ja salasanalla. Jos olet jo kirjautunut, vahvista tili. Kutsukoodia ei tarvita. Selaimen on oltava samalla koneella ja sallittava paluu paikalliseen osoitteeseen 127.0.0.1. Jos käytät vain kertakirjautumista, kirjaudu ensin peliin oletusselaimessa. Palaa sovellukseen kirjautumisen jälkeen.
 
-Seuraavilla kerroilla sama painike aloittaa työn tallennetulla kirjautumisella. Sovellus hakee Kalervon näytteen ja seuraavan tekstin automaattisesti. Tyhjä jono tarkistetaan minuutin välein. Normaalissa käytössä et tarvitse omaa WAV-tiedostoa.
+Seuraavilla kerroilla sovellus tarkistaa tallennetun kirjautumisen avattaessa. Sovellus hakee Kalervon näytteen ja seuraavan tekstin automaattisesti. Tyhjä jono tarkistetaan minuutin välein. Normaalissa käytössä et tarvitse omaa WAV-tiedostoa.
 
 ## Tietosuoja ja resurssit
 
 [Tietosuojaseloste](TIETOSUOJA.md) on luettavissa myös sovelluksessa. Resurssitietoja, edes GPU:n mallia, ei lähetetä RHM:lle.
 
-Yleiskatsaus näyttää kaikille yhteisen jonon. Prosentti kertoo, kuinka suuresta osasta tehtäviä palvelin on vastaanottanut oton. Varatut tehtävät lasketaan keskeneräisiksi. Hylätty tai eristetty otto palauttaa tehtävän puuttuvien määrään. Tilanne tarkistetaan ajon aikana noin 15 sekunnin välein. Pitkä otto voi viivästyttää päivitystä.
+Yleiskatsaus näyttää yhteisen jonon tilanteen talkooajon aikana. Prosentti kertoo, kuinka suuresta osasta tehtäviä palvelin on vastaanottanut oton. Varatut tehtävät lasketaan keskeneräisiksi. Hylätty tai eristetty otto palauttaa tehtävän puuttuvien määrään. Tilanne tarkistetaan ajon aikana noin 15 sekunnin välein. Pitkä otto voi viivästyttää päivitystä.
 
 Valitse **Resurssit**-välilehdeltä profiili tai säädä rajoja liukusäätimillä ja paina **Tallenna asetukset**. Profiilit säätävät GPU:n työaikatavoitetta ja CPU-säiemäärää. Levytilaraja pysyy samana profiilia vaihdettaessa. Rajat vaikuttavat tuleviin ottoihin. GPU-säädin lisää taukoja, eikä rajoita hetkellistä kuormaa. CPU-raja koskee PyTorchin sisäisiä säikeitä, GPU-muistiraja sen omaa varaajaa. Jo varattu muisti voi vapautua vasta työn päättyessä.
 
@@ -91,7 +91,7 @@ Asennus tarvitaan vain kerran. Asennuskansion siirtäminen voi rikkoa virtuaaliy
 ## Windows
 
 1. Avaa `Aanitalkoot-Setup.exe` 64-bittisessä Windowsissa. Valitse NVIDIA tai kokeellinen AMD Radeon. Jos Python 3.12 x64 puuttuu, asennus pyytää luvan sen asentamiseen. Käytä ajantasaista GPU-ajuria. Ohjelmistot ja puhemalli vaativat useita gigatavuja levytilaa ja toimivan verkkoyhteyden.
-2. Avaa Käynnistä-valikosta **RHM Äänitalkoot → Äänitalkoot**, valitse jono ja paina **Hyväksy ja käynnistä**.
+2. Avaa Käynnistä-valikosta **RHM Äänitalkoot → Äänitalkoot**, kirjaudu ja paina **Hyväksy ja käynnistä**.
 
 ### AMD Radeon Windowsissa (kokeellinen)
 
@@ -155,7 +155,19 @@ Valitse **Resurssit → Samanaikaiset äänitykset** ja paina **Tallenna asetuks
 
 Yhteisessä talkoojonossa sovellus käyttää sekä lauseisiin että nimiin 12 diffuusioaskelta. Aiemmat tallenteet säilyvät ennallaan.
 
-Valitse ennen ajon aloittamista **Vain omat generoinnit (ylläpitäjä)**, jos haluat tehdä vain Äänilaboratorion ottoja, luonnosten koeottoja ja yksityisiä uusintaottoja. Valitse jono erikseen jokaisen ajon alussa. Valinta näkyy myös tauon aikana. Jos haluat vaihtaa jonoa, paina **Lopeta** ja valitse uusi jono. Tilassa **Yhteinen jono ja omat otot** sovellus hakee ensin omat työt ja sitten yhteisen jonon töitä. Myös julkaistun repliikin erikseen laitteelle kohdistettu jonotyö edellyttää tavallista tilaa. **Tauko** pysäyttää uusien töiden käsittelyn kummassakin tilassa. Käynnistä ajo samalla ylläpitäjätilillä ja jätä sovellus käyntiin. Tyhjä jono tarkistetaan minuutin välein. Tauot ja resurssirajat pysyvät voimassa. Uusintaotot valmistuvat yksi kerrallaan pyydetyllä askelmäärällä ja palautuvat studioon arvioitaviksi.
+### Ylläpitäjän omat generoinnit
+
+Jonovalinta ja etägenerointilupa näkyvät vain, kun palvelin on vahvistanut ylläpito-oikeuden.
+
+1. Kirjaudu samalla ylläpitäjätilillä kuin Selostusstudioon. Valitse käyttörajat ja **Salli omat etägeneroinnit** jokaisella haluamallasi laitteella.
+2. Jätä sovellus auki. Valmius jatkuu myös seuraavalla avauskerralla. Tavallista jonoajoa ei tarvitse käynnistää.
+3. Valitse Äänilaboratoriossa oma kone tai vapaa oma laite ja tilaa otot. Valmiudessa sovellus tarkistaa omat työt viiden sekunnin välein. Mallin lataus ja synteesi vievät lisäaikaa. Kun työt loppuvat, sovellus vapauttaa mallin.
+
+**Tauko** keskeyttää työnhaun. **Lopeta ja peru etälupa** poistaa tällä laitteella annetun luvan. Myös ottelutauot ja valitut käyttörajat koskevat etägenerointia. Suljettu sovellus ei ota töitä vastaan.
+
+Manuaalisessa ajossa **Vain omat generoinnit (ylläpitäjä)** hakee Äänilaboratorion ottoja, luonnosten koeottoja ja yksityisiä uusintaottoja. **Yhteinen jono ja omat otot** hakee ensin omat työt ja sitten yhteisen jonon töitä. Julkaistun repliikin laitteelle kohdistettu yhteisen jonon työ vaatii jälkimmäisen valinnan.
+
+### Rinnakkaiset otot
 
 Sama puhemalli käsittelee useita tekstejä kerralla. Valitsemasi määrä on samanaikaisten ottojen yläraja. Kun lyhyt otto valmistuu, se siirtyy lähetysjonoon ja vapautuneelle paikalle voi tulla seuraava saman tyypin tehtävä. Keskeneräiset otot jatkavat siitä, mihin ne jäivät. Sovellus voi lähettää enintään neljä ottoa samanaikaisesti ja hakea seuraavia tehtäviä omassa taustasäikeessään. Esimerkiksi 128 otoksen erällä toiset 128 tehtävää voivat odottaa vuoroaan. Täysi 256 otoksen erä käyttää koko varausikkunan. Palvelin sallii 240 pyyntöä minuutissa sekä tilille että IP-osoitteelle. Sovellus jättää hieman pelivaraa ja lähettää enintään 232 pyyntöä 61 sekunnissa. Mukana ovat myös kirjautuminen, avaimen uusiminen ja tilakyselyt. Laskuri säilyy, kun pysäytät ja käynnistät ajon saman sovellusistunnon aikana. Palvelimen ilmoittama odotusaika koskee kaikkia lähetyksiä ja tehtävähakuja. Usean laitteen käyttö voi silti aiheuttaa palvelimen määräämän tauon.
 

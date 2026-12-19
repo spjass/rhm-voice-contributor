@@ -141,23 +141,42 @@ class PrivateRetakes(unittest.TestCase):
             patch.dict(
                 cls.__init__.__globals__,
                 data_dir=lambda: Path(tmp),
-                KeyringVault=Mock(return_value=Mock(read=lambda: None)),
+                KeyringVault=Mock(return_value=Mock(read=lambda: ("https://example.test", "abc"))),
                 WINDOWS=False,
             ),
             patch("dashboard.Thread"),
             patch("dashboard.Controls.allow", return_value=True),
             patch.object(cls, "check_campaign"),
+            patch("worker.capabilities") as capabilities,
             patch.object(conn, "open", side_effect=answer),
             patch("worker._connect", return_value=conn),
             patch("worker.reference_audio", return_value=b"test"),
         ):
+            device = "7feaf3a1-a0ed-42f3-a633-4c18c7dc49d9"
+            capabilities.return_value = {"admin": False, "device": device}
             app = cls(root)
+
+            def finish_check():
+                app.thread.join(3)
+                while not app.events.empty():
+                    app._handle_event(app.events.get_nowait())
+
+            self.assertFalse(app.choices.grid_info())
+            finish_check()
+            self.assertFalse(app.choices.grid_info())
+            self.assertFalse(app.remote_box.grid_info())
+            self.assertTrue(app.start_button.instate(["!disabled"]))
+            capabilities.return_value = {"admin": True, "device": device}
+            app.restore()
+            finish_check()
+            self.assertTrue(app.choices.grid_info())
+            self.assertTrue(app.remote_box.grid_info())
             self.addCleanup(app.totals.db.close)
             self.addCleanup(app.dashboard.history.db.close)
             self.addCleanup(app.stop.set)
             self.assertTrue(app.start_button.instate(["disabled"]))
             app.start()
-            self.assertIsNone(app.thread)
+            self.assertFalse(app.running)
             for mode, title, payload in (
                 ("private", "Vain omat generoinnit", {"scope": "private"}),
                 ("shared", "Yhteinen jono", {}),
@@ -176,6 +195,74 @@ class PrivateRetakes(unittest.TestCase):
                 app.stop_button.invoke()
                 app.thread.join(5)
                 self.assertFalse(app.thread.is_alive())
-                app._finish_worker()
+                finish_check()
+                finish_check()
                 self.assertFalse(app.mode_label.grid_info())
                 self.assertTrue(app.start_button.instate(["disabled"]))
+
+            with patch("worker.run") as run:
+                app.remote_box.invoke()
+                finish_check()
+                finish_check()
+                run.assert_called_once()
+                self.assertEqual(run.call_args.kwargs["standby_device"], device)
+                self.assertTrue(run.call_args.kwargs["private_only"])
+                self.assertFalse(app.running)
+                run.reset_mock()
+                app.restore(resume=True)
+                finish_check()
+                finish_check()
+                finish_check()
+                run.assert_called_once()
+                run.reset_mock()
+                capabilities.return_value = {"admin": True, "device": "another-device"}
+                app.restore(resume=True)
+                finish_check()
+                run.assert_not_called()
+                self.assertFalse(app.remote.get())
+                capabilities.side_effect = PermissionError(403)
+                app.restore(resume=True)
+                finish_check()
+                run.assert_not_called()
+                self.assertFalse(app.choices.grid_info())
+                self.assertFalse(app.remote_box.grid_info())
+                capabilities.side_effect = None
+                capabilities.return_value = {"admin": True, "device": device}
+                app.restore()
+                finish_check()
+                self.assertTrue(app.remote.get())
+                app.remote_box.invoke()
+                self.assertFalse(app.permission.exists())
+                app.restore(resume=True)
+                finish_check()
+                run.assert_not_called()
+
+                app.vault.read = Mock(return_value=None)
+                app.restore()
+                self.assertFalse(app.choices.grid_info())
+                self.assertEqual(app.start_button.cget("text"), "Kirjaudu selaimessa")
+                with patch("worker.authorize") as pair:
+                    app.start_button.invoke()
+                    finish_check()
+                    pair.assert_called_once()
+                    run.assert_not_called()
+                self.assertFalse(app.running)
+                app.vault.read.return_value = ("https://example.test", "abc")
+                app.restore()
+                finish_check()
+                started = Event()
+
+                def wait_for_stop(*args, **kwargs):
+                    started.set()
+                    app.stop.wait(2)
+
+                run.side_effect = wait_for_stop
+                app.remote_box.invoke()
+                self.assertTrue(started.wait(2))
+                self.assertTrue(app.permission.exists())
+                app.stop_button.invoke()
+                finish_check()
+                finish_check()
+                self.assertFalse(app.permission.exists())
+                self.assertFalse(app.running)
+                run.assert_called_once()

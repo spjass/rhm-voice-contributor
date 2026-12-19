@@ -26,6 +26,7 @@ class CleanupTests(unittest.TestCase):
     def test_files(self):
         for file in (
             "asennus.log",
+            "remote-generation.json",
             "limits.tmp",
             "limits.json",
             "counts.sqlite",

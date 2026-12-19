@@ -87,7 +87,7 @@ def _remove_user_files(data):
         for database in ("counts.sqlite", "resources.sqlite"):
             for suffix in ("", "-journal", "-wal", "-shm"):
                 (data / (database + suffix)).unlink(missing_ok=True)
-        for name in ("limits.json", "limits.tmp", "asennus.log"):
+        for name in ("limits.json", "limits.tmp", "remote-generation.json", "asennus.log"):
             (data / name).unlink(missing_ok=True)
         recordings(data, "aanitalkoot-", ["voice.wav"])
 

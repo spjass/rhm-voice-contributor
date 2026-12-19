@@ -17,18 +17,22 @@ class ModelProcessError(GenerationError):
     """The isolated renderer must be replaced before accepting another request."""
 
 
-def _claim_job(claim, stop, ready, monitor, report):
+def _claim_job(claim, stop, ready, monitor, report, on_idle=None):
     """Return a validated job if still ready, or wait up to a minute on an empty queue."""
     job = claim()
     if job is not None:
         validate_job(job)
         # A pause can arrive while the claim request is in flight.
         return job if ready() else None
-    report("Ei vapaita tehtäviä. Tarkistetaan minuutin päästä.")
+    if on_idle:
+        on_idle()
+        report("Etävalmius. Odotetaan omia generointeja.")
+    else:
+        report("Ei vapaita tehtäviä. Tarkistetaan minuutin päästä.")
     if not monitor:
         stop.wait(60)
         return
-    for _ in range(60):
+    for _ in range(5 if on_idle else 60):
         if stop.wait(1) or not ready():
             return
 
@@ -57,7 +61,8 @@ def _render_pcm(render, job):
 
 
 def work(
-    ready, stop, report, claim, submit, load, monitor=False, release_requested=None, unload=None
+    ready, stop, report, claim, submit, load, monitor=False, release_requested=None, unload=None,
+    standby=False,
 ):
     """Process at most one leased job at a time until stop is set.
 
@@ -71,12 +76,19 @@ def work(
         monitor: Recheck readiness each second while waiting for work.
         unload: Optional cleanup callback after dropping a paused renderer.
         release_requested: Optional predicate for freeing GPU state on pause.
+        standby: Release the renderer between private bursts and poll every five seconds.
 
     Raises:
         GenerationError: The model failed to load or produce usable audio.
         ValueError: The coordinator sent an invalid job.
     """
     render = None
+
+    def release_on_idle():
+        nonlocal render
+        if render is not None:
+            render = None
+            unload()
 
     def release_if_paused():
         """Drop the last renderer reference before asking the GPU to free memory."""
@@ -93,7 +105,7 @@ def work(
             report("Tauolla. Odotetaan ajoehtojen täyttymistä.")
             _wait_while_paused(stop, ready, release_if_paused)
             continue
-        job = _claim_job(claim, stop, ready, monitor, report)
+        job = _claim_job(claim, stop, ready, monitor, report, release_on_idle if standby else None)
         if job is None:
             continue
         if render is None:

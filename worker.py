@@ -26,7 +26,7 @@ from session import GenerationError, pipeline, work
 from synthesis import INFERENCE_STEPS
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.10"
+CLIENT_VERSION = "1.1.11"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -153,6 +153,24 @@ class SetupError(Exception):
 
 class UpdateRequired(SetupError):
     """The coordinator no longer issues work to this release."""
+
+
+def capabilities(url, vault):
+    """Check the paired account without rotating credentials or starting a queue."""
+    from uuid import UUID
+    from device import origin, valid
+
+    origin(url)
+    saved = vault.read()
+    if not saved or saved[0] != url or not valid(saved[1]):
+        raise PermissionError(401)
+    data = Connection(url, saved[1]).post(action="capabilities")
+    if not isinstance(data, dict) or type(data.get("admin")) is not bool:
+        raise ValueError("Invalid account role")
+    device = data.get("device")
+    if not isinstance(device, str) or str(UUID(device)) != device:
+        raise ValueError("Invalid device")
+    return {"admin": data["admin"], "device": device}
 
 
 def authorize(url, vault, stop, report, browser=webbrowser.open, connect=Connection):
@@ -348,7 +366,7 @@ class _QueueSession:
 
     def __init__(
         self, device, reference, *, ready, stop, report, controls, release_requested, auto_retry,
-        private_only=False,
+        private_only=False, standby=False,
     ):
         """Bind an authenticated device and temporary reference path to run's callbacks.
 
@@ -362,6 +380,9 @@ class _QueueSession:
         self.controls = controls
         self.release_requested = release_requested
         self.auto_retry = auto_retry
+        if standby and not private_only:
+            raise PermissionError(403)
+        self.standby = standby
         self.private_only = private_only
         self.backoff = 5
         self.next_check = 0
@@ -459,11 +480,27 @@ class _QueueSession:
             return "Äänitalkoot ovat tauolla."
         return "Tauolla. Odotetaan ajoehtojen täyttymistä."
 
-    def _attempt(self):
-        """Fetch the verified reference once and work until stopped or interrupted."""
+    def _ensure_reference(self):
         if not self.reference.exists():
             audio = reference_audio(self._request(self.device.post, action="reference"))
             self.reference.write_bytes(audio)
+
+    def _standby_load(self):
+        self._ensure_reference()
+        if self.stop.is_set():
+            raise Stopped
+        return self.load_renderer()
+
+    def _attempt(self):
+        """Standby uses singleton private leases and loads only after a validated claim."""
+        if self.standby:
+            self.report(("parallel", 1))
+            return work(
+                self.permitted, self.stop, self.report, self.claim, self.submit, self._standby_load,
+                monitor=True, release_requested=self.should_release, unload=self.unload,
+                standby=True,
+            )
+        self._ensure_reference()
         if self.supports_window and self.controls is not None:
             return pipeline(
                 self.permitted,
@@ -558,7 +595,7 @@ class _QueueSession:
 
 def run(
     url, vault, ready, stop, report, controls=None, release_requested=None, auto_retry=False,
-    private_only=False,
+    private_only=False, standby_device=None,
 ):
     """Run one user-approved session on the worker thread.
 
@@ -572,15 +609,30 @@ def run(
         release_requested: Optional predicate for dropping GPU state on pause.
         auto_retry: Retry transient failures while this session remains open.
         private_only: Never request work from the shared queue.
+        standby_device: Device UUID with remembered permission for private remote jobs.
 
     The temporary reference belongs to this run. An ended campaign clears the
     saved login. Normal cancellation retains it for the next explicit start.
     """
     try:
-        device = _connect(url, vault, stop, report, auto_retry)
+        if standby_device is None:
+            device = _connect(url, vault, stop, report, auto_retry)
+        else:
+            from device import Device
+
+            if stop.is_set():
+                return
+            if not private_only:
+                raise PermissionError(403)
+            account = _retry_limited(stop, report, capabilities, url, vault)
+            if not account["admin"] or account["device"] != standby_device:
+                raise PermissionError(403)
+            device = Device(url, "", vault, partial(Connection, stop=stop),
+                            expected_device=standby_device)
         if stop.is_set():
             return
-        report("Haetaan Kalervon ääninäytettä…")
+        if standby_device is None:
+            report("Haetaan Kalervon ääninäytettä…")
         parent = controls.directory if controls is not None else None
         with tempfile.TemporaryDirectory(prefix="aanitalkoot-", dir=parent) as directory:
             session = _QueueSession(
@@ -592,7 +644,7 @@ def run(
                 controls=controls,
                 release_requested=release_requested,
                 auto_retry=auto_retry,
-                private_only=private_only,
+                private_only=private_only, standby=standby_device is not None,
             )
             session.run()
     except Ended:

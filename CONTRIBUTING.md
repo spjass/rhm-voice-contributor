@@ -21,9 +21,9 @@ Talkoojonon yksittäisajot ja eräajot käyttävät samaa `synthesis.INFERENCE_S
 
 ## Ylläpitäjän uusintaotot
 
-Jono valitaan jokaisen ajon alussa. **Vain omat generoinnit** lähettää sekä yksittäis- että erähaussa kentän `"scope":"private"`. Jos palvelin hylkää tilan tai tarjoaa yhteisen jonon tehtävää, ajo pysähtyy. [Käyttöliittymätesti](test_private_retake.py) tarkistaa työpyynnön sisällön ilman verkkoyhteyttä.
+Tallennetulla uusimisavaimella tehtävä `{"action":"capabilities"}` palauttaa nykyisen ylläpito-oikeuden ja yhteystunnisteen. Tarkista palvelintuki ennen asiakasjulkaisua. Vain ylläpitäjä näkee jonovalinnan ja voi tallentaa yhteyskohtaisen etäluvan. **Vain omat generoinnit** lähettää sekä yksittäis- että erähaussa kentän `"scope":"private"`. Jos palvelin hylkää tilan tai tarjoaa yhteisen jonon tehtävää, ajo pysähtyy. [Käyttöliittymätesti](test_private_retake.py) tarkistaa työpyynnön sisällön ilman verkkoyhteyttä.
 
-Asiakas lähettää otsikon `X-Voice-Private: retakes-v1` pyynnöillä `claim`, `claimWindow` ja `submit`. Palvelin tarkistaa käyttöoikeuden ja varauksen. Yksityinen tehtävä saapuu yksin ja sisältää lisäkentän `private`. Sen `seed` on kokonaisluku 1–2147483647 ja `flowSteps` on kokonaisluku 1–99. Asiakas rajaa satunnaissiemenen yhteen ottoon ja käyttää pyydettyä askelmäärää sekä mallissa että lähetyksen otsikossa. Lähetyksen JSON-kentät pysyvät samoina. Tyhjän jonon tarkistusväli on minuutti.
+Asiakas lähettää otsikon `X-Voice-Private: retakes-v1` pyynnöillä `claim`, `claimWindow` ja `submit`. Palvelin tarkistaa käyttöoikeuden ja varauksen. Yksityinen tehtävä saapuu yksin ja sisältää lisäkentän `private`. Sen `seed` on kokonaisluku 1–2147483647 ja `flowSteps` on kokonaisluku 1–99. Asiakas rajaa satunnaissiemenen yhteen ottoon ja käyttää pyydettyä askelmäärää sekä mallissa että lähetyksen otsikossa. Lähetyksen JSON-kentät pysyvät samoina. Manuaalisen ajon tyhjä jono tarkistetaan minuutin välein. Etävalmius käyttää yksittäistä yksityistä varausta viiden sekunnin välein. Tarkista oikeus ja sama yhteystunniste ennen työnhakua sekä yhteystunniste avaimia uusittaessa.
 
 ## Rinnakkaisajo
 

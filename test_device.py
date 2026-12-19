@@ -563,8 +563,8 @@ class CoordinatorRetryTests(unittest.TestCase):
         connection = Connection(URL, ACCESS)
         import updates
 
-        self.assertEqual(updates.BASE, "1.1.10")
-        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.10"), connection.opener.addheaders)
+        self.assertEqual(updates.BASE, "1.1.11")
+        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.11"), connection.opener.addheaders)
         connection.opener = Mock()
         jobs = [
             dict(
@@ -643,3 +643,123 @@ class CoordinatorRetryTests(unittest.TestCase):
         ready.return_value = True
         self.assertTrue(session.permitted())
         self.assertEqual(device.post.call_count, 3)
+
+
+class StandbyTests(unittest.TestCase):
+    def setUp(self):
+        self.vault = Memory()
+        self.vault.save(URL, REFRESH)
+        self.id = "35e990cc-0402-4c8f-ab3b-29dd9207277d"
+
+    def test_role_probe_is_read_only_and_strict(self):
+        from unittest.mock import patch
+        import worker
+
+        with patch("worker.Connection") as connection:
+            post = connection.return_value.post
+            post.return_value = {"admin": True, "device": self.id}
+            self.assertEqual(worker.capabilities(URL, self.vault), post.return_value)
+            post.assert_called_once_with(action="capabilities")
+            self.assertEqual(self.vault.read(), (URL, REFRESH))
+            for invalid in [{"admin": 1, "device": self.id}, {"admin": True, "device": ""}, {}]:
+                post.return_value = invalid
+                with self.assertRaises(ValueError):
+                    worker.capabilities(URL, self.vault)
+            with self.assertRaises(ValueError):
+                worker.capabilities("https://example.test", self.vault)
+            self.assertEqual(post.call_count, 4)
+
+    def test_standby_rejects_replaced_device_and_missing_permission_without_login(self):
+        from threading import Event
+        from unittest.mock import patch
+        import worker
+
+        with patch("worker.login") as login, patch("worker.Connection") as connection:
+            post = connection.return_value.post
+            for reply in [{"admin": False, "device": self.id},
+                          {"admin": True, "device": self.id.replace("35", "45")}]:
+                post.return_value = reply
+                with self.assertRaises(PermissionError):
+                    worker.run(URL, self.vault, lambda: True, Event(), Mock(),
+                               private_only=True, standby_device=self.id)
+            self.vault.clear()
+            with self.assertRaises(PermissionError):
+                worker.run(URL, self.vault, lambda: True, Event(), Mock(),
+                           private_only=True, standby_device=self.id)
+            login.assert_not_called()
+            self.assertEqual(post.call_count, 2)
+
+    def test_renewal_must_keep_the_authorized_device(self):
+        connect = Mock()
+        connect.return_value.post.return_value = dict(SECOND, device=self.id.replace("35", "45"))
+        device = Device(URL, "", self.vault, connect, expected_device=self.id)
+        with self.assertRaises(PermissionError):
+            device.post(action="claim", scope="private")
+        connect.return_value.post.assert_called_once_with(action="refresh")
+
+    def test_standby_polls_private_only_and_releases_after_last_take(self):
+        from unittest.mock import patch
+        from threading import Event
+        import worker
+
+        job = dict(id="a"*64, lease="b"*64, text="Maali!", form="sentence", lang="fi",
+                   steps=4, take=1, style="goal", private={"seed": 123, "flowSteps": 7})
+        stop = Event()
+        device = Mock()
+        controls = Mock()
+        device.post.side_effect = [
+            {"mode": "running", "claimWindow": True}, {"task": None}, {"task": job},
+            {"task": job}, {"task": None},
+        ]
+        session = worker._QueueSession(device, Mock(), ready=lambda: True, stop=stop,
+                                       report=Mock(), controls=controls, release_requested=None,
+                                       auto_retry=False, private_only=True, standby=True)
+        session.load_renderer = Mock(return_value=lambda _: [0.5, -0.5]*6000)
+        session.unload = Mock()
+        waits = []
+
+        def wait(seconds):
+            waits.append(seconds)
+            if len(waits) == 5:
+                session.load_renderer.assert_not_called()
+            if len(waits) == 10:
+                stop.set()
+            return stop.is_set()
+
+        with patch.object(stop, "wait", wait):
+            session.run()
+        self.assertEqual(waits, [1]*10)
+        session.load_renderer.assert_called_once()
+        session.unload.assert_called_once()
+        self.assertEqual(device.submit.call_count, 2)
+        self.assertEqual([x.kwargs for x in device.post.call_args_list[1:]],
+                         [{"action": "claim", "scope": "private"}]*4)
+
+    def test_remembered_permission_handles_throttling_and_revocation_without_shared_work(self):
+        from threading import Event
+        from urllib.error import HTTPError
+        from unittest.mock import patch
+        import worker
+
+        stop = Event()
+        with patch("worker.Connection") as connection, patch("worker.login") as login, \
+                patch.object(stop, "wait", return_value=False) as wait, \
+                patch.object(worker._QueueSession, "load_renderer") as load:
+            post = connection.return_value.post
+            post.side_effect = [
+                {"device": self.id, "admin": True}, dict(SECOND, device=self.id),
+                {"mode": "running", "claimWindow": True},
+                HTTPError(URL, 429, "", {"Retry-After": "9"}, None),
+                PermissionError(403),
+            ]
+            controls = Mock(directory=None)
+            with self.assertRaises(worker.SetupError):
+                worker.run(URL, self.vault, lambda: True, stop, Mock(), controls,
+                           private_only=True, standby_device=self.id)
+            wait.assert_called_once_with(9)
+            login.assert_not_called()
+            load.assert_not_called()
+            self.assertEqual([x.kwargs for x in post.call_args_list], [
+                {"action": "capabilities"}, {"action": "refresh"}, {"action": "status"},
+                {"action": "claim", "scope": "private"}, {"action": "claim", "scope": "private"},
+            ])
