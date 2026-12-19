@@ -42,7 +42,7 @@ Valitse työpöytäsovelluksesta **Hallitse laitteita** tai pelistä **Asetukset
 
 ## Käynnistä yhdellä painalluksella
 
-Avaa Äänitalkoot ja valitse **Hyväksy ja käynnistä**. Pelkkä sovelluksen avaaminen ei aloita äänitystä. Kirjautuminen tapahtuu osoitteessa [retrohockeymanager.net](https://retrohockeymanager.net/voice-contributor).
+Avaa Äänitalkoot. Valitse **Yhteinen jono ja omat otot** osallistuaksesi talkoisiin. Paina sitten **Hyväksy ja käynnistä**. Pelkkä sovelluksen avaaminen ei aloita äänitystä. Kirjautuminen tapahtuu osoitteessa [retrohockeymanager.net](https://retrohockeymanager.net/voice-contributor).
 
 **Aiemman testiversion käyttäjä** — Kirjaudu vanhasta versiosta ulos ennen päivitystä, jos se on vielä käytössä. Tuotantoversio pyytää uuden kirjautumisen. Vanhaa avainta ei lähetetä tuotantoon. Uusi kirjautuminen korvaa sen paikallisesti.
 
@@ -91,7 +91,7 @@ Asennus tarvitaan vain kerran. Asennuskansion siirtäminen voi rikkoa virtuaaliy
 ## Windows
 
 1. Avaa `Aanitalkoot-Setup.exe` 64-bittisessä Windowsissa. Valitse NVIDIA tai kokeellinen AMD Radeon. Jos Python 3.12 x64 puuttuu, asennus pyytää luvan sen asentamiseen. Käytä ajantasaista GPU-ajuria. Ohjelmistot ja puhemalli vaativat useita gigatavuja levytilaa ja toimivan verkkoyhteyden.
-2. Avaa Käynnistä-valikosta **RHM Äänitalkoot → Äänitalkoot** ja valitse **Hyväksy ja käynnistä**.
+2. Avaa Käynnistä-valikosta **RHM Äänitalkoot → Äänitalkoot**, valitse jono ja paina **Hyväksy ja käynnistä**.
 
 ### AMD Radeon Windowsissa (kokeellinen)
 
@@ -155,7 +155,7 @@ Valitse **Resurssit → Samanaikaiset äänitykset** ja paina **Tallenna asetuks
 
 Yhteisessä talkoojonossa sovellus käyttää sekä lauseisiin että nimiin 12 diffuusioaskelta. Aiemmat tallenteet säilyvät ennallaan.
 
-Valitse ennen ajon aloittamista **Vain omat generoinnit (ylläpitäjä)**, jos haluat tehdä vain Äänilaboratorion ottoja, luonnosten koeottoja ja yksityisiä uusintaottoja. Ilman valintaa sovellus hakee ensin omat työt ja sitten yhteisen jonon töitä. Myös julkaistun repliikin erikseen laitteelle kohdistettu jonotyö edellyttää tavallista tilaa. **Tauko** pysäyttää uusien töiden käsittelyn kummassakin tilassa. Käynnistä ajo samalla ylläpitäjätilillä ja jätä sovellus käyntiin. Tyhjä jono tarkistetaan minuutin välein. Tauot ja resurssirajat pysyvät voimassa. Uusintaotot valmistuvat yksi kerrallaan pyydetyllä askelmäärällä ja palautuvat studioon arvioitaviksi.
+Valitse ennen ajon aloittamista **Vain omat generoinnit (ylläpitäjä)**, jos haluat tehdä vain Äänilaboratorion ottoja, luonnosten koeottoja ja yksityisiä uusintaottoja. Valitse jono erikseen jokaisen ajon alussa. Valinta näkyy myös tauon aikana. Jos haluat vaihtaa jonoa, paina **Lopeta** ja valitse uusi jono. Tilassa **Yhteinen jono ja omat otot** sovellus hakee ensin omat työt ja sitten yhteisen jonon töitä. Myös julkaistun repliikin erikseen laitteelle kohdistettu jonotyö edellyttää tavallista tilaa. **Tauko** pysäyttää uusien töiden käsittelyn kummassakin tilassa. Käynnistä ajo samalla ylläpitäjätilillä ja jätä sovellus käyntiin. Tyhjä jono tarkistetaan minuutin välein. Tauot ja resurssirajat pysyvät voimassa. Uusintaotot valmistuvat yksi kerrallaan pyydetyllä askelmäärällä ja palautuvat studioon arvioitaviksi.
 
 Sama puhemalli käsittelee useita tekstejä kerralla. Valitsemasi määrä on samanaikaisten ottojen yläraja. Kun lyhyt otto valmistuu, se siirtyy lähetysjonoon ja vapautuneelle paikalle voi tulla seuraava saman tyypin tehtävä. Keskeneräiset otot jatkavat siitä, mihin ne jäivät. Sovellus voi lähettää enintään neljä ottoa samanaikaisesti ja hakea seuraavia tehtäviä omassa taustasäikeessään. Esimerkiksi 128 otoksen erällä toiset 128 tehtävää voivat odottaa vuoroaan. Täysi 256 otoksen erä käyttää koko varausikkunan. Palvelin sallii 240 pyyntöä minuutissa sekä tilille että IP-osoitteelle. Sovellus jättää hieman pelivaraa ja lähettää enintään 232 pyyntöä 61 sekunnissa. Mukana ovat myös kirjautuminen, avaimen uusiminen ja tilakyselyt. Laskuri säilyy, kun pysäytät ja käynnistät ajon saman sovellusistunnon aikana. Palvelimen ilmoittama odotusaika koskee kaikkia lähetyksiä ja tehtävähakuja. Usean laitteen käyttö voi silti aiheuttaa palvelimen määräämän tauon.
 

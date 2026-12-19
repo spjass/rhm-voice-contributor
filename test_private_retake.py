@@ -107,3 +107,75 @@ class PrivateRetakes(unittest.TestCase):
             session.device.post.return_value = {"tasks": [job]}
             self.assertEqual(session._window(), [job])
             session.device.post.assert_called_with(action="claimWindow")
+
+    def test_tk_choice_controls_the_actual_claim_body(self):
+        import runpy
+        import tempfile
+        import tkinter as tk
+        from pathlib import Path
+        from threading import Event
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(str(exc))
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        cls = runpy.run_path(str(Path(__file__).with_name("contributor.pyw")))["Contributor"]
+        conn = Connection("https://example.test", "a" * 64)
+        requests = []
+        claimed = Event()
+
+        def answer(req, timeout):
+            body = json.loads(req.data)
+            if body["action"] == "claimWindow":
+                requests.append(body)
+                claimed.set()
+                app.stop.wait(5)
+            result = io.BytesIO(b'{"mode":"running","claimWindow":true,"tasks":[]}')
+            result.status = 200
+            return result
+
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        with (
+            patch.dict(
+                cls.__init__.__globals__,
+                data_dir=lambda: Path(tmp),
+                KeyringVault=Mock(return_value=Mock(read=lambda: None)),
+                WINDOWS=False,
+            ),
+            patch("dashboard.Thread"),
+            patch("dashboard.Controls.allow", return_value=True),
+            patch.object(cls, "check_campaign"),
+            patch.object(conn, "open", side_effect=answer),
+            patch("worker._connect", return_value=conn),
+            patch("worker.reference_audio", return_value=b"test"),
+        ):
+            app = cls(root)
+            self.addCleanup(app.totals.db.close)
+            self.addCleanup(app.dashboard.history.db.close)
+            self.addCleanup(app.stop.set)
+            self.assertTrue(app.start_button.instate(["disabled"]))
+            app.start()
+            self.assertIsNone(app.thread)
+            for mode, title, payload in (
+                ("private", "Vain omat generoinnit", {"scope": "private"}),
+                ("shared", "Yhteinen jono", {}),
+            ):
+                app.modes[mode].invoke()
+                app.start_button.invoke()
+                self.assertTrue(claimed.wait(5), list(app.events.queue))
+                self.assertEqual(bool(app.dashboard.bar.grid_info()), mode == "shared")
+                self.assertEqual(requests.pop(), {"action": "claimWindow", **payload})
+                self.assertTrue(app.mode_label.grid_info())
+                self.assertIn(title, app.mode_label.cget("text"))
+                claimed.clear()
+                app.pause_button.invoke()
+                self.assertTrue(app.paused.is_set())
+                self.assertIn(title, app.mode_label.cget("text"))
+                app.stop_button.invoke()
+                app.thread.join(5)
+                self.assertFalse(app.thread.is_alive())
+                app._finish_worker()
+                self.assertFalse(app.mode_label.grid_info())
+                self.assertTrue(app.start_button.instate(["disabled"]))

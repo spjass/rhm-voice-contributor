@@ -563,8 +563,8 @@ class CoordinatorRetryTests(unittest.TestCase):
         connection = Connection(URL, ACCESS)
         import updates
 
-        self.assertEqual(updates.BASE, "1.1.9")
-        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.9"), connection.opener.addheaders)
+        self.assertEqual(updates.BASE, "1.1.10")
+        self.assertIn(("User-Agent", "RHM-Aanitalkoot/1.1.10"), connection.opener.addheaders)
         connection.opener = Mock()
         jobs = [
             dict(

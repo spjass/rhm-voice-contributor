@@ -21,6 +21,8 @@ Talkoojonon yksittäisajot ja eräajot käyttävät samaa `synthesis.INFERENCE_S
 
 ## Ylläpitäjän uusintaotot
 
+Jono valitaan jokaisen ajon alussa. **Vain omat generoinnit** lähettää sekä yksittäis- että erähaussa kentän `"scope":"private"`. Jos palvelin hylkää tilan tai tarjoaa yhteisen jonon tehtävää, ajo pysähtyy. [Käyttöliittymätesti](test_private_retake.py) tarkistaa työpyynnön sisällön ilman verkkoyhteyttä.
+
 Asiakas lähettää otsikon `X-Voice-Private: retakes-v1` pyynnöillä `claim`, `claimWindow` ja `submit`. Palvelin tarkistaa käyttöoikeuden ja varauksen. Yksityinen tehtävä saapuu yksin ja sisältää lisäkentän `private`. Sen `seed` on kokonaisluku 1–2147483647 ja `flowSteps` on kokonaisluku 1–99. Asiakas rajaa satunnaissiemenen yhteen ottoon ja käyttää pyydettyä askelmäärää sekä mallissa että lähetyksen otsikossa. Lähetyksen JSON-kentät pysyvät samoina. Tyhjän jonon tarkistusväli on minuutti.
 
 ## Rinnakkaisajo

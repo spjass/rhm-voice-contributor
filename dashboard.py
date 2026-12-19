@@ -121,14 +121,13 @@ class Dashboard:
         self.user = tk.StringVar()
         self.reason = tk.StringVar()
         ttk.Label(pane, textvariable=self.user).grid(row=4, column=0, columnspan=3, sticky="w")
-        ttk.Label(pane, textvariable=self.queue, font=("Segoe UI", 11, "bold")).grid(
-            row=11, column=0, columnspan=3, sticky="w", pady=(6, 4)
-        )
+        queue_label = ttk.Label(pane, textvariable=self.queue, font=("Segoe UI", 11, "bold"))
+        queue_label.grid(row=11, column=0, columnspan=3, sticky="w", pady=(6, 4))
         self.bar = ttk.Progressbar(pane, maximum=100)
         self.bar.grid(row=12, column=0, columnspan=3, sticky="ew")
-        ttk.Label(pane, text="Sisältää palvelimen vastaanottamat otot.").grid(
-            row=13, column=0, columnspan=3, sticky="w"
-        )
+        caption = ttk.Label(pane, text="Sisältää palvelimen vastaanottamat otot.")
+        caption.grid(row=13, column=0, columnspan=3, sticky="w")
+        self.queue_widgets = (queue_label, self.bar, caption)
         self.live_line = tk.StringVar()
         ttk.Label(pane, textvariable=self.live_line).grid(
             row=14, column=0, columnspan=3, sticky="w", pady=6
@@ -141,6 +140,14 @@ class Dashboard:
         self.options(book)
         self.charts(book)
         Thread(target=self.controls.monitor, args=(notify,), daemon=True).start()
+
+    def shared_progress(self, visible):
+        """Hide the public campaign bar while processing only private requests."""
+        for widget in self.queue_widgets:
+            if visible:
+                widget.grid()
+            else:
+                widget.grid_remove()
 
     def options(self, book):
         """Create the profile cards and editable resource limits in the supplied notebook."""

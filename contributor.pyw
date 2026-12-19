@@ -55,7 +55,7 @@ class Contributor:
         self.idle_only = tk.BooleanVar(value=False)
         self.release_gpu = tk.BooleanVar(value=False)
         self.idle_only.trace_add("write", lambda *_: self.release_gpu.set(self.idle_only.get()))
-        self.private_only = tk.BooleanVar(value=False)
+        self.mode = tk.StringVar(value="")
         self.auto_retry = tk.BooleanVar(value=False)
         self.ac_only = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Ei käynnissä")
@@ -139,10 +139,23 @@ class Contributor:
                 "Resurssitiedot pysyvät koneellasi. Laskenta jatkuu myös akulla, ellet rajaa sitä."
             ),
         ).grid(row=3, column=0, columnspan=3, pady=10, sticky="w")
+        choices = ttk.Frame(pane)
+        choices.grid(row=5, column=0, columnspan=3, sticky="w")
+        ttk.Label(choices, text="Valitse jono").pack(side="left", padx=(0, 10))
+        self.modes = {}
+        for mode, title in (
+            ("shared", "Yhteinen jono ja omat otot"),
+            ("private", "Vain omat generoinnit (ylläpitäjä)"),
+        ):
+            button = ttk.Radiobutton(
+                choices, text=title, variable=self.mode, value=mode, command=self._update_start
+            )
+            button.pack(side="left", padx=(0, 6))
+            self.modes[mode] = button
+            self.inputs.append(button)
         options = ttk.Frame(pane)
-        options.grid(row=5, column=0, columnspan=3, sticky="w")
+        options.grid(row=6, column=0, columnspan=3, sticky="w")
         for text, var in (
-            ("Vain omat generoinnit (ylläpitäjä) – ohita yhteinen jono", self.private_only),
             ("Vain kun kone on ollut käyttämättä 5 minuuttia", self.idle_only),
             ("Vapauta GPU-muisti tauon aikana", self.release_gpu),
             ("Vain verkkovirralla", self.ac_only),
@@ -157,8 +170,14 @@ class Contributor:
             widget for widget in pane.grid_slaves() if 2 <= widget.grid_info()["row"] <= 8
         ]
 
+    def _update_start(self):
+        """Require a fresh choice on each run, even after an automatic update."""
+        allowed = self.can_start and not self.signing_out and self.mode.get() in self.modes
+        self.start_button.configure(state="normal" if allowed else "disabled")
+
     def _build_actions(self, pane):
         """Configure run controls and platform-specific window actions in pane."""
+        self.mode_label = ttk.Label(pane, font=("Segoe UI", 12, "bold"))
         controls = ttk.Frame(pane)
         controls.grid(row=9, column=0, columnspan=3, sticky="w", pady=8 if MAC else 16)
         self.start_button = ttk.Button(controls, text="Hyväksy ja käynnistä", command=self.start)
@@ -235,7 +254,8 @@ class Contributor:
     def restore(self):
         """Update login controls from the vault without starting a session."""
         self.signout.grid_remove()
-        self.start_button.configure(state="normal")
+        self.can_start = False
+        self.mode.set("")
         self.saved_url = None
         try:
             saved = self.vault.read()
@@ -249,7 +269,9 @@ class Contributor:
                 )
         except Exception:
             self.status.set("Avaa käyttöjärjestelmän avainnippu ja käynnistä sovellus uudelleen.")
-            self.start_button.configure(state="disabled")
+        else:
+            self.can_start = True
+        self._update_start()
 
     def sign_out(self):
         """Disable competing actions while the background thread revokes the login."""
@@ -292,7 +314,7 @@ class Contributor:
             self.running and not self.stop.is_set(),
             self.paused.is_set(),
             self.created.get(),
-            self.status.get(),
+            (self.mode_label.cget("text") + " · " if self.running else "") + self.status.get(),
         )
 
     def hide(self):
@@ -309,6 +331,9 @@ class Contributor:
     def start(self):
         """Capture the user's choices and launch a single background worker."""
         if self.ended or self.running or self.signing_out:
+            return
+        mode = self.mode.get()
+        if not self.can_start or mode not in self.modes:
             return
         self.count = 0
         self.update_counts()
@@ -327,6 +352,10 @@ class Contributor:
             item.configure(state="disabled")
         for widget in self.settings:
             widget.grid_remove()
+        self.mode_label.configure(text=self.modes[mode].cget("text"))
+        self.mode_label.grid(row=5, column=0, columnspan=3, sticky="w")
+        if mode == "private":
+            self.dashboard.shared_progress(False)
         self.start_button.pack_forget()
         self.pause_button.configure(state="normal", text="Tauko")
         self.stop_button.configure(state="normal")
@@ -338,7 +367,7 @@ class Contributor:
                 self.ac_only.get(),
                 self.release_gpu.get(),
                 self.auto_retry.get(),
-                self.private_only.get(),
+                mode == "private",
             ),
             daemon=True,
         )
@@ -503,6 +532,8 @@ class Contributor:
             return False
         if self.ended:
             return True
+        self.mode_label.grid_remove()
+        self.dashboard.shared_progress(True)
         for widget in self.settings:
             widget.grid()
         self.start_button.pack(side="left", padx=(0, 8), before=self.pause_button)

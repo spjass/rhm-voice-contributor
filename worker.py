@@ -26,7 +26,7 @@ from session import GenerationError, pipeline, work
 from synthesis import INFERENCE_STEPS
 
 # The signed worker is updated in place while updates.BASE belongs to the original installer.
-CLIENT_VERSION = "1.1.9"
+CLIENT_VERSION = "1.1.10"
 
 
 class NoRedirect(HTTPRedirectHandler):
